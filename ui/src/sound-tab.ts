@@ -8,7 +8,25 @@
  * - Configurable channel visibility with modal, presets ("Messu", "Bändi", "Kaikki"),
  *   and localStorage persistence.
  * - Master output section for Sali, Striimi, and Web Radio (RADIO VOL, Harman Obj 360).
+ * - Write gate panel (soft layer of the DSP write gate and the AGC gate) and a confirm
+ *   dialog for every proposal pisound answers with (nothing changes before confirmation).
  */
+
+import {
+  errorMessage,
+  formatZones,
+  gateModeFor,
+  isGateDisabled,
+  isGateOn,
+  isGateState,
+  isHardOff,
+  isWriteProposal,
+  nextConfirmStep,
+  requiredCount,
+  type GateLayer,
+  type GateState,
+  type WriteProposal
+} from "./sound-gate";
 
 export interface ChannelMeta {
   id: string;
@@ -69,6 +87,13 @@ let visibleChannelIds: Set<string> = loadVisibleChannels();
 let soundApiBase: string = resolveSoundBase();
 let toastCallback: ((msg: string) => void) | null = null;
 
+// Write gate state (soft layer + hard layer as reported by pisound); null = not loaded / unavailable
+const gateStates: Record<GateLayer, GateState | null> = { dsp: null, agc: null };
+// Proposal waiting for confirmation in the confirm dialog
+let pendingProposal: WriteProposal | null = null;
+let pendingDone = 0;
+let pendingDoneMessage = "";
+
 // Local channel snapshot cache
 interface LocalChannelState {
   id: string;
@@ -127,7 +152,17 @@ function escapeHtml(val: unknown): string {
     .replace(/"/g, "&quot;");
 }
 
-async function apiCall<T>(method: string, path: string, body?: unknown): Promise<T | null> {
+export interface ApiResult<T> {
+  ok: boolean;
+  /** HTTP status; 0 when the request never got an answer. */
+  status: number;
+  /** Parsed JSON body (any status), null when empty or not JSON. */
+  body: T | null;
+  /** Raw response text (or network error text). */
+  text: string;
+}
+
+async function apiCall<T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
   const url = `${soundApiBase}${path}`;
   try {
     const res = await fetch(url, {
@@ -135,14 +170,20 @@ async function apiCall<T>(method: string, path: string, body?: unknown): Promise
       headers: body !== undefined ? { "Content-Type": "application/json" } : {},
       body: body !== undefined ? JSON.stringify(body) : undefined
     });
+    const text = await res.text();
+    let parsed: T | null = null;
+    try {
+      parsed = text ? (JSON.parse(text) as T) : null;
+    } catch {
+      parsed = null;
+    }
     if (!res.ok) {
       console.warn(`[SoundTab] API call ${method} ${path} failed with ${res.status}`);
-      return null;
     }
-    return (await res.json()) as T;
+    return { ok: res.ok, status: res.status, body: parsed, text };
   } catch (err) {
     console.warn(`[SoundTab] API call ${method} ${path} error:`, err);
-    return null;
+    return { ok: false, status: 0, body: null, text: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -176,10 +217,12 @@ export function setSoundTabActive(active: boolean): void {
 }
 
 async function fetchInitialMixState(): Promise<void> {
-  const data = await apiCall<{
-    mixes?: Array<{ id: string; name: string }>;
-    masterStates?: Array<{ id: string; volumePercent: number; isMuted: boolean }>;
-  }>("GET", "/api/v1/mixes");
+  const data = (
+    await apiCall<{
+      mixes?: Array<{ id: string; name: string }>;
+      masterStates?: Array<{ id: string; volumePercent: number; isMuted: boolean }>;
+    }>("GET", "/api/v1/mixes")
+  ).body;
 
   if (data?.masterStates) {
     for (const m of data.masterStates) {
@@ -190,10 +233,12 @@ async function fetchInitialMixState(): Promise<void> {
   }
 
   // Also fetch channel states for active mix
-  const mixDetail = await apiCall<{
-    id: string;
-    channels?: Record<string, { enabled: boolean; volumePercent: number }>;
-  }>("GET", `/api/v1/mixes/${activeMix}`);
+  const mixDetail = (
+    await apiCall<{
+      id: string;
+      channels?: Record<string, { enabled: boolean; volumePercent: number }>;
+    }>("GET", `/api/v1/mixes/${activeMix}`)
+  ).body;
 
   if (mixDetail?.channels) {
     for (const [id, send] of Object.entries(mixDetail.channels)) {
@@ -209,6 +254,114 @@ async function fetchInitialMixState(): Promise<void> {
   isStale = false;
   renderChannelGrid();
   renderMasterOutputs();
+  await fetchGateState();
+}
+
+// ============================================================================
+// Write gate panel (soft layers) and AGC gate
+// ============================================================================
+
+function gatePath(layer: GateLayer): string {
+  return layer === "dsp" ? "/api/v1/dsp/gate" : "/api/v1/agc/gate";
+}
+
+async function fetchGateState(): Promise<void> {
+  const [dsp, agc] = await Promise.all([
+    apiCall<GateState>("GET", gatePath("dsp")),
+    apiCall<GateState>("GET", gatePath("agc"))
+  ]);
+  gateStates.dsp = dsp.ok && isGateState(dsp.body) ? dsp.body : null;
+  gateStates.agc = agc.ok && isGateState(agc.body) ? agc.body : null;
+  renderGatePanel();
+}
+
+async function setGate(layer: GateLayer, mode: string): Promise<void> {
+  const label = layer === "dsp" ? "Yleinen kirjoitus" : "AGC";
+  const res = await apiCall<GateState>("PUT", gatePath(layer), { mode });
+  if (res.ok) {
+    toastCallback?.(`${label}: ${mode === "off" ? "Pois" : mode === "confirm" ? "Vahvistus" : "Ohitus"}`);
+  } else {
+    toastCallback?.(`${label} ei muuttunut: ${errorMessage(res.status, res.body, res.text)}`);
+  }
+  await fetchGateState();
+}
+
+function renderGatePanel(): void {
+  const el = document.getElementById("sound-gate-panel");
+  if (!el) return;
+
+  el.innerHTML = `
+    <div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/40 shadow-sm space-y-3">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
+          <span class="material-symbols-outlined text-[20px]">lock</span>
+        </div>
+        <div>
+          <span class="font-headline-sm text-[15px] font-bold text-on-surface leading-none block">Äänen kirjoitusportit</span>
+          <span class="font-label-sm text-[10px] text-on-surface-variant">Mikä tahansa muutos DSP:hen vaatii portin ja vahvistuksen</span>
+        </div>
+      </div>
+      ${renderGateRow("dsp", "Yleinen kirjoitus", "Pois", "Vahvistus")}
+      <div class="space-y-1">
+        ${renderGateRow("agc", "AGC", "Pois", "Ohitus")}
+        <p class="text-[10px] text-on-surface-variant pl-1">Ohitus: AGC säätää fadereita ilman vahvistusta</p>
+      </div>
+    </div>
+  `;
+
+  el.querySelectorAll<HTMLButtonElement>("button[data-gate-layer]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const layer = btn.dataset.gateLayer as GateLayer;
+      const on = btn.dataset.gateOn === "1";
+      void setGate(layer, gateModeFor(layer, on));
+    });
+  });
+}
+
+function renderGateRow(layer: GateLayer, title: string, offLabel: string, onLabel: string): string {
+  const state = gateStates[layer];
+  if (!state) {
+    return `
+      <div class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-surface-container border border-outline-variant/20">
+        <span class="font-bold text-[12px] text-on-surface">${title}</span>
+        <span class="text-[11px] text-on-surface-variant">Portin tila ei saatavilla</span>
+      </div>
+    `;
+  }
+
+  const hardOff = isHardOff(state);
+  const effectiveOn = isGateOn(layer, state.effective);
+  const softOn = isGateOn(layer, state.soft);
+
+  const badge = effectiveOn
+    ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30"
+    : "bg-surface-container-highest text-on-surface-variant border border-outline-variant/30";
+  const badgeText = effectiveOn ? "Käytössä" : "Pois";
+
+  const btn = (on: boolean, text: string): string => {
+    const active = softOn === on;
+    const cls = active
+      ? (on ? "bg-amber-600 text-white shadow-sm" : "bg-surface-container-highest text-on-surface")
+      : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest";
+    return `<button type="button" data-gate-layer="${layer}" data-gate-on="${on ? "1" : "0"}" ${hardOff ? "disabled" : ""} class="px-2.5 py-1 rounded-lg font-label-sm text-[11px] font-bold uppercase transition-all disabled:opacity-40 disabled:cursor-not-allowed ${cls}">${text}</button>`;
+  };
+
+  return `
+    <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-surface-container border border-outline-variant/20">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="font-bold text-[12px] text-on-surface">${title}</span>
+        <span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${badge}">${badgeText}</span>
+        <span class="font-mono text-[10px] text-on-surface-variant">env: ${escapeHtml(state.hard)}</span>
+      </div>
+      <div class="flex items-center gap-1">
+        ${hardOff ? `<span class="px-2 py-1 text-[10px] font-bold uppercase text-on-surface-variant">Lukittu (env)</span>` : ""}
+        <div class="flex items-center gap-1 bg-surface-container-high p-0.5 rounded-lg border border-outline-variant/30">
+          ${btn(false, offLabel)}
+          ${btn(true, onLabel)}
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 export function handlePisoundTelemetry(data: any): void {
@@ -324,9 +477,14 @@ function updateMasterDom(mixId: string): void {
 
 function render(): void {
   if (!containerEl) return;
+  // The confirm dialog is recreated below, so a proposal open before this render is dropped
+  pendingProposal = null;
 
   containerEl.innerHTML = `
     <div class="space-y-space-md select-none">
+      <!-- 0. WRITE GATE PANEL (soft layers) -->
+      <div id="sound-gate-panel"></div>
+
       <!-- 1. TOP MIXER HEADER STRIP -->
       <div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/40 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
         <div class="flex items-center gap-2">
@@ -470,11 +628,40 @@ function render(): void {
         </div>
       </div>
     </dialog>
+
+    <!-- 6. WRITE CONFIRM DIALOG (shown for every 202 proposal) -->
+    <dialog id="sound-confirm-modal" class="broadcast-dialog" closedby="closerequest" aria-labelledby="sound-confirm-title">
+      <div class="bg-surface-container-low rounded-2xl w-full max-w-md p-5 shadow-xl border border-outline-variant/40 space-y-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[24px]">rule</span>
+          </div>
+          <div class="min-w-0">
+            <h4 class="font-headline-sm text-[16px] font-bold text-on-surface" id="sound-confirm-title">Vahvista muutos</h4>
+            <span class="font-label-sm text-[11px] text-on-surface-variant block truncate" id="sound-confirm-zones"></span>
+          </div>
+        </div>
+
+        <pre class="p-3 rounded-xl bg-surface-container border border-outline-variant/20 text-[12px] text-on-surface whitespace-pre-wrap break-words leading-relaxed font-sans" id="sound-confirm-restatement"></pre>
+
+        <p class="text-[11px] text-on-surface-variant" id="sound-confirm-progress"></p>
+
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" id="sound-confirm-cancel-btn" class="px-4 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-[11px] font-bold uppercase transition-all">
+            Peruuta
+          </button>
+          <button type="button" id="sound-confirm-ok-btn" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold uppercase shadow-sm transition-all">
+            <span id="sound-confirm-ok-label">Vahvista</span>
+          </button>
+        </div>
+      </div>
+    </dialog>
   `;
 
   bindTopEvents();
   renderMasterOutputs();
   renderChannelGrid();
+  renderGatePanel();
 }
 
 function bindTopEvents(): void {
@@ -498,6 +685,12 @@ function bindTopEvents(): void {
     void confirmResetToDefaults();
   });
 
+  // Write confirm dialog events
+  document.getElementById("sound-confirm-cancel-btn")?.addEventListener("click", () => closeConfirmDialog());
+  document.getElementById("sound-confirm-ok-btn")?.addEventListener("click", () => {
+    void onConfirmClick();
+  });
+
   document.getElementById("sound-preset-messu-btn")?.addEventListener("click", () => setModalSelections(new Set(PRESET_MESSU)));
   document.getElementById("sound-preset-bandi-btn")?.addEventListener("click", () => setModalSelections(new Set(PRESET_BANDI)));
   document.getElementById("sound-preset-all-btn")?.addEventListener("click", () => setModalSelections(new Set(ALL_CHANNELS.map((c) => c.id))));
@@ -516,13 +709,119 @@ function closeResetModal(): void {
 
 async function confirmResetToDefaults(): Promise<void> {
   closeResetModal();
-  const res = await apiCall<{ ok?: boolean }>("POST", "/api/v1/reset");
-  if (res && res.ok !== false) {
-    toastCallback?.("Oletustilat palautettu (BLU-100 Preset 2 -10 dB)");
+  await sendWrite("POST", "/api/v1/reset", undefined, "Oletustilat palautettu (BLU-100 Preset 2 -10 dB)");
+}
+
+// ============================================================================
+// Write proposals and confirmation
+// ============================================================================
+
+/**
+ * Sends a write to pisound. Nothing is applied locally: a 202 proposal opens the
+ * confirm dialog and the change only happens after the confirmations.
+ */
+async function sendWrite(method: string, path: string, body: unknown, doneMessage: string): Promise<void> {
+  const res = await apiCall<unknown>(method, path, body);
+
+  if (res.status === 202 && isWriteProposal(res.body)) {
+    openConfirmDialog(res.body, doneMessage);
+    // Snap sliders and buttons back to the DSP state while the change is still pending
+    await fetchInitialMixState();
+    return;
+  }
+
+  if (res.ok) {
+    toastCallback?.(doneMessage);
+  } else if (isGateDisabled(res.status, res.body)) {
+    toastCallback?.("Kirjoitus pois päältä (portti)");
   } else {
-    toastCallback?.("Oletusten palautus epäonnistui");
+    toastCallback?.(`Virhe: ${errorMessage(res.status, res.body, res.text)}`);
   }
   await fetchInitialMixState();
+}
+
+function openConfirmDialog(proposal: WriteProposal, doneMessage: string): void {
+  const modal = document.getElementById("sound-confirm-modal") as HTMLDialogElement | null;
+  if (!modal) return;
+  pendingProposal = proposal;
+  pendingDone = 0;
+  pendingDoneMessage = doneMessage;
+  renderConfirmDialog();
+  if (!modal.open) modal.showModal();
+}
+
+function closeConfirmDialog(): void {
+  pendingProposal = null;
+  pendingDone = 0;
+  const modal = document.getElementById("sound-confirm-modal") as HTMLDialogElement | null;
+  modal?.close();
+}
+
+function renderConfirmDialog(): void {
+  const proposal = pendingProposal;
+  if (!proposal) return;
+
+  const zonesEl = document.getElementById("sound-confirm-zones");
+  const restatementEl = document.getElementById("sound-confirm-restatement");
+  const progressEl = document.getElementById("sound-confirm-progress");
+  const labelEl = document.getElementById("sound-confirm-ok-label");
+  const okBtn = document.getElementById("sound-confirm-ok-btn") as HTMLButtonElement | null;
+
+  const required = requiredCount(proposal);
+  const next = nextConfirmStep(proposal, pendingDone);
+  const zones = formatZones(proposal.zones);
+
+  if (zonesEl) zonesEl.textContent = zones ? `Vyöhyke: ${zones}` : "";
+  if (restatementEl) restatementEl.textContent = proposal.restatement;
+  if (progressEl) {
+    progressEl.textContent =
+      pendingDone > 0
+        ? `Vahvistettu ${pendingDone}/${required}. Muutos tehdään vasta viimeisen vahvistuksen jälkeen.`
+        : "Muutos ei tapahdu ennen vahvistusta.";
+  }
+  if (labelEl) labelEl.textContent = next ? next.label : "Vahvistettu";
+  if (okBtn) okBtn.disabled = next === null;
+}
+
+async function onConfirmClick(): Promise<void> {
+  const proposal = pendingProposal;
+  if (!proposal) return;
+  const next = nextConfirmStep(proposal, pendingDone);
+  if (!next) return;
+
+  const body = next.sendHash
+    ? { step: next.step, restatementHash: proposal.restatementHash }
+    : { step: next.step };
+  const okBtn = document.getElementById("sound-confirm-ok-btn") as HTMLButtonElement | null;
+  if (okBtn) okBtn.disabled = true;
+
+  const res = await apiCall<unknown>(
+    "POST",
+    `/api/v1/dsp/changes/${encodeURIComponent(proposal.changeId)}/confirm`,
+    body
+  );
+
+  if (!res.ok) {
+    const message = isGateDisabled(res.status, res.body)
+      ? "Kirjoitus pois päältä (portti)"
+      : `Vahvistus epäonnistui: ${errorMessage(res.status, res.body, res.text)}`;
+    closeConfirmDialog();
+    toastCallback?.(message);
+    await fetchInitialMixState();
+    return;
+  }
+
+  pendingDone += 1;
+  if (pendingDone >= requiredCount(proposal)) {
+    const doneMessage = pendingDoneMessage;
+    closeConfirmDialog();
+    toastCallback?.(doneMessage);
+    await fetchInitialMixState();
+    return;
+  }
+
+  // Double confirmation: first step done, show the restatement again for step 2
+  renderConfirmDialog();
 }
 
 function switchActiveMix(mixId: ActiveMixId): void {
@@ -608,18 +907,16 @@ function bindMasterEvents(mixId: string): void {
     if (masterLevels[mixId]) masterLevels[mixId]!.volumePercent = vol;
   });
 
+  // Proposal only on release/commit (change), never per input event
   fader?.addEventListener("change", () => {
     const vol = Number(fader.value);
-    void apiCall("POST", `/api/v1/mixes/${mixId}/master/volume`, { volumePercent: vol });
+    void sendWrite("POST", `/api/v1/mixes/${mixId}/master/volume`, { volumePercent: vol }, `${mixId.toUpperCase()} Master: ${vol}%`);
   });
 
   muteBtn?.addEventListener("click", () => {
     const current = masterLevels[mixId]?.isMuted ?? false;
     const next = !current;
-    if (masterLevels[mixId]) masterLevels[mixId]!.isMuted = next;
-    updateMasterDom(mixId);
-    void apiCall("POST", `/api/v1/mixes/${mixId}/master/mute`, { muted: next });
-    toastCallback?.(`${mixId.toUpperCase()} Master ${next ? "mykistetty" : "avattu"}`);
+    void sendWrite("POST", `/api/v1/mixes/${mixId}/master/mute`, { muted: next }, `${mixId.toUpperCase()} Master ${next ? "mykistetty" : "avattu"}`);
   });
 }
 
@@ -734,33 +1031,26 @@ function bindChannelStripEvents(ch: ChannelMeta): void {
     if (local) local.volumePercent = val;
   });
 
+  // Proposal only on release/commit (change), never per input event
   fader?.addEventListener("change", () => {
     const val = Number(fader.value);
-    void apiCall("POST", `/api/v1/mixes/${activeMix}/channels/${ch.id}`, { volumePercent: val });
+    void sendWrite("POST", `/api/v1/mixes/${activeMix}/channels/${ch.id}`, { volumePercent: val }, `${ch.name}: ${val}%`);
   });
 
   muteBtn?.addEventListener("click", () => {
     const local = localChannels.get(ch.id);
     if (!local) return;
     const next = !local.isOn;
-    local.isOn = next;
-
-    // Fast optimistic DOM update
-    if (next) {
-      muteBtn.className = "h-9 rounded-lg font-label-sm text-[11px] font-bold uppercase transition-all flex items-center justify-center gap-1 shadow-xs bg-emerald-600 text-white";
-      muteBtn.innerHTML = `<span class="material-symbols-outlined text-[16px]">mic</span><span>ON</span>`;
-    } else {
-      muteBtn.className = "h-9 rounded-lg font-label-sm text-[11px] font-bold uppercase transition-all flex items-center justify-center gap-1 shadow-xs bg-surface-container-high text-on-surface-variant";
-      muteBtn.innerHTML = `<span class="material-symbols-outlined text-[16px]">mic_off</span><span>MUTE</span>`;
-    }
-
-    void apiCall("POST", `/api/v1/mixes/${activeMix}/channels/${ch.id}/toggle`);
-    toastCallback?.(`${ch.name} (${activeMix === "sali" ? "Sali" : "Striimi"}) ${next ? "avattu" : "mykistetty"}`);
+    void sendWrite(
+      "POST",
+      `/api/v1/mixes/${activeMix}/channels/${ch.id}/toggle`,
+      undefined,
+      `${ch.name} (${activeMix === "sali" ? "Sali" : "Striimi"}) ${next ? "avattu" : "mykistetty"}`
+    );
   });
 
   soloBtn?.addEventListener("click", () => {
-    void apiCall("POST", `/api/v1/mics/${ch.id}/solo`);
-    toastCallback?.(`Solo aktivoitu: ${ch.name}`);
+    void sendWrite("POST", `/api/v1/mics/${ch.id}/solo`, undefined, `Solo aktivoitu: ${ch.name}`);
   });
 }
 

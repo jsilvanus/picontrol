@@ -1,0 +1,107 @@
+/**
+ * Pure helpers for the pisound write gate (DSP) and the AGC gate, used by the
+ * audio tab. No DOM access here so the node test runner can import this file.
+ *
+ * Contract (pisound via pigateway):
+ * - GET/PUT /api/v1/dsp/gate  {hard, soft, effective}, PUT {mode: 'off' | 'confirm'}
+ * - GET/PUT /api/v1/agc/gate  {hard, soft, effective}, PUT {mode: 'off' | 'bypass'}
+ * - Writes answer 202 with a proposal, or 403 {error: 'dsp_write_disabled'} while the gate is off.
+ * - Confirm: POST /api/v1/dsp/changes/:changeId/confirm {step, restatementHash}.
+ */
+
+export type GateLayer = "dsp" | "agc";
+
+export interface GateState {
+  hard: string;
+  soft: string;
+  effective: string;
+}
+
+export interface WriteProposal {
+  changeId: string;
+  restatement: string;
+  restatementHash: string;
+  requiredConfirmations?: number;
+  requiresDoubleConfirmation?: boolean;
+  zones?: unknown;
+  expiresAt?: string;
+}
+
+export interface ConfirmStep {
+  step: 1 | 2;
+  sendHash: boolean;
+  label: string;
+}
+
+const ON_MODE: Record<GateLayer, string> = { dsp: "confirm", agc: "bypass" };
+
+export function gateModeFor(layer: GateLayer, on: boolean): string {
+  return on ? ON_MODE[layer] : "off";
+}
+
+export function isGateOn(layer: GateLayer, value: string | null | undefined): boolean {
+  return value === ON_MODE[layer];
+}
+
+export function isHardOff(state: GateState): boolean {
+  return state.hard === "off";
+}
+
+export function isGateState(body: unknown): body is GateState {
+  if (!body || typeof body !== "object") return false;
+  const b = body as Record<string, unknown>;
+  return typeof b.hard === "string" && typeof b.soft === "string" && typeof b.effective === "string";
+}
+
+export function isWriteProposal(body: unknown): body is WriteProposal {
+  if (!body || typeof body !== "object") return false;
+  const b = body as Record<string, unknown>;
+  return typeof b.changeId === "string" && typeof b.restatementHash === "string";
+}
+
+/** Number of confirmations a proposal needs: 1 or 2 (zone pa). */
+export function requiredCount(proposal: WriteProposal): 1 | 2 {
+  const n = proposal.requiredConfirmations ?? (proposal.requiresDoubleConfirmation ? 2 : 1);
+  return n >= 2 ? 2 : 1;
+}
+
+/**
+ * The next confirm request for a proposal after `done` confirmations.
+ * Double confirmation: step 1 has no hash, step 2 carries the restatement hash.
+ * Single confirmation: step 1 carries the hash. Returns null when fully confirmed.
+ */
+export function nextConfirmStep(proposal: WriteProposal, done: number): ConfirmStep | null {
+  const required = requiredCount(proposal);
+  if (done >= required) return null;
+  if (required === 2) {
+    if (done === 0) return { step: 1, sendHash: false, label: "Vahvista (1/2)" };
+    return { step: 2, sendHash: true, label: "Vahvista PA-muutos (2/2)" };
+  }
+  return { step: 1, sendHash: true, label: "Vahvista" };
+}
+
+export function formatZones(zones: unknown): string {
+  if (Array.isArray(zones)) {
+    return zones.map((z) => (typeof z === "string" ? z : JSON.stringify(z))).join(", ");
+  }
+  if (typeof zones === "string") return zones;
+  return "";
+}
+
+/** True when pisound refused a write because the DSP write gate is off. */
+export function isGateDisabled(status: number, body: unknown): boolean {
+  if (status !== 403 || !body || typeof body !== "object") return false;
+  return (body as Record<string, unknown>).error === "dsp_write_disabled";
+}
+
+/** Text to show in a toast for a refused or failed call (pigateway error text when present). */
+export function errorMessage(status: number, body: unknown, text: string): string {
+  if (body && typeof body === "object") {
+    const b = body as Record<string, unknown>;
+    if (typeof b.message === "string" && b.message) return b.message;
+    if (typeof b.error === "string" && b.error) return b.error;
+  }
+  const trimmed = (text || "").trim();
+  if (trimmed) return trimmed.slice(0, 200);
+  return `HTTP ${status}`;
+}
