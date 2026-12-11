@@ -1,30 +1,31 @@
 {
-  "name": "picontrol",
-  "version": "0.2.0",
-  "packageManager": "pnpm@11.23.0",
-  "private": true,
-  "type": "module",
-  "description": "Control plane UI housing and CLI for the Pi ecosystem (pigateway, pimatrix, pitube, pitally, pivoice)",
-  "bin": {
-    "picontrol": "./bin/picontrol.mjs"
-  },
-  "scripts": {
-    "build:ui": "pnpm --dir ui run build",
-    "build:cli": "tsc -p tsconfig.json",
-    "build": "pnpm run build:cli && pnpm run build:ui",
-    "cli": "node bin/picontrol.mjs",
-    "dev:ui": "pnpm --dir ui run dev",
-    "test": "node --test tests/*.test.mjs"
-  },
-  "devDependencies": {
-    "@types/node": "^24.0.0",
-    "typescript": "^5.9.0"
-  },
-  "engines": {
-    "node": ">=22"
-  },
-  "pi": {
-    "service": "picontrol",
-    "displayName": "picontrol"
-  }
+    "name":  "picontrol",
+    "version":  "0.2.0",
+    "packageManager":  "pnpm@11.23.0",
+    "private":  true,
+    "type":  "module",
+    "description":  "Control plane UI housing and CLI for the Pi ecosystem (pigateway, pimatrix, pitube, pitally, pivoice)",
+    "bin":  {
+                "picontrol":  "./bin/picontrol.mjs"
+            },
+    "scripts":  {
+                    "build:ui":  "pnpm --dir ui run build",
+                    "build:cli":  "tsc -p tsconfig.json",
+                    "build":  "pnpm run build:cli \u0026\u0026 pnpm run build:ui",
+                    "cli":  "node bin/picontrol.mjs",
+                    "dev:ui":  "pnpm --dir ui run dev",
+                    "test":  "node --test tests/*.test.mjs"
+                },
+    "devDependencies":  {
+                            "@types/node":  "^24.0.0",
+                            "typescript":  "^5.9.0"
+                        },
+    "engines":  {
+                    "node":  "\u003e=22"
+                },
+    "pi":  {
+               "service":  "picontrol",
+               "displayName":  "picontrol"
+           },
+    "files":  "openapi"
 }
