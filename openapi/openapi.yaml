@@ -1,0 +1,360 @@
+openapi: 3.1.0
+info:
+  title: PiControl
+  version: 2.0.0
+  description: |
+    # PiControl - Control Plane CLI and UI
+    
+    **Note:** PiControl is not a server API itself. This OpenAPI specification documents:
+    1. The CLI/UI interface that PiControl provides
+    2. Example API calls PiControl makes to PiGateway and other services
+    
+    For the actual service APIs that PiControl controls, refer to their individual specs:
+    - **PiGateway** (main orchestration API at port 3000)
+    - **PiRundown** (rundown/sequence management, port 3001)
+    - **PiSwitch** (video mixer control, port 3103)
+    - **PiCam** (PTZ camera control, port 3102)
+    - **PiSpace** (graphics/space control, port 3101)
+    - **PiEncoder** (streaming encoder control, port 3105)
+    - **PiSound** (audio mixing, port varies)
+    
+    All endpoints documented below represent gateway calls that PiControl CLI orchestrates.
+  contact:
+    name: Pi Ecosystem
+  license:
+    name: MIT
+
+servers:
+  - url: http://localhost:3000
+    description: PiGateway server (controlled via PiControl)
+    variables:
+      service:
+        default: gateway
+        description: PiGateway service - the actual API server that PiControl CLI interfaces with
+
+paths:
+  /api/ecosystem/status:
+    get:
+      summary: "GATEWAY ENDPOINT: Query Pi Ecosystem status (via pigateway)"
+      operationId: getEcosystemStatus
+      tags:
+        - Ecosystem Integration
+      description: |
+        **This endpoint is not part of picontrol itself** but represents the type of calls picontrol makes to pigateway.
+        
+        Picontrol CLI command: `picontrol ecosystem status`
+        
+        Returns aggregated status of all Pi ecosystem services including pirundown, piswitch, picam, pispace, piencoder, etc.
+      responses:
+        '200':
+          description: Ecosystem status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  timestamp:
+                    type: string
+                    format: date-time
+                  gateway:
+                    type: object
+                    properties:
+                      status:
+                        type: string
+                        enum: [ok, degraded, error]
+                      version:
+                        type: string
+                  services:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        status:
+                          type: string
+                          enum: [ok, error, unreachable]
+                        url:
+                          type: string
+                        version:
+                          type: string
+
+  /control/rundown:
+    post:
+      summary: "RUNDOWN CONTROL via pigateway: Manage rundown playback"
+      operationId: controlRundown
+      tags:
+        - Ecosystem Integration
+      description: |
+        Picontrol supports these rundown commands:
+        - `picontrol rundown status` → GET /rundown status
+        - `picontrol rundown next` → POST /rundown/cue/next
+        - `picontrol rundown fire` → POST /rundown/cue/fire
+        - `picontrol rundown reset` → POST /rundown/cue/reset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum: [next, previous, fire, reset]
+                  example: "next"
+      responses:
+        '200':
+          description: Rundown action executed
+
+  /control/switch:
+    post:
+      summary: "VIDEO MIXER CONTROL via pigateway: Manage video switching"
+      operationId: controlSwitch
+      tags:
+        - Ecosystem Integration
+      description: |
+        Picontrol supports these atem/mixer commands:
+        - `picontrol atem status` → GET mixer status
+        - `picontrol atem cut` → POST /mixer/cut
+        - `picontrol atem auto` → POST /mixer/auto
+        - `picontrol atem preview <input>` → PUT /mixer/preview
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum: [status, cut, auto, preview, program]
+                input:
+                  oneOf:
+                    - type: integer
+                    - type: string
+      responses:
+        '200':
+          description: Mixer action executed
+
+  /control/camera:
+    post:
+      summary: "CAMERA CONTROL via pigateway: Manage PTZ cameras"
+      operationId: controlCamera
+      tags:
+        - Ecosystem Integration
+      description: |
+        Picontrol supports these camera commands:
+        - `picontrol camera list` → GET /camera/list
+        - `picontrol camera move <cam> <pan> <tilt> <zoom>` → POST /camera/position
+        - `picontrol camera preset <cam> recall <preset>` → POST /camera/preset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum: [list, move, zoom, preset]
+                camera:
+                  type: string
+                pan:
+                  type: number
+                tilt:
+                  type: number
+                zoom:
+                  type: number
+      responses:
+        '200':
+          description: Camera action executed
+
+  /control/timer:
+    post:
+      summary: "TIMER CONTROL via pigateway: Manage PiTimer"
+      operationId: controlTimer
+      tags:
+        - Ecosystem Integration
+      description: |
+        Picontrol supports these timer commands:
+        - `picontrol timer status` → GET timer status
+        - `picontrol timer mute/unmute` → Control audio mute
+        - `picontrol timer list` → List timer configurations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum: [status, list, mute, unmute, disable, enable]
+      responses:
+        '200':
+          description: Timer action executed
+
+  /control/graphics:
+    post:
+      summary: "GRAPHICS CONTROL via pigateway: Manage graphics templates"
+      operationId: controlGraphics
+      tags:
+        - Ecosystem Integration
+      description: |
+        Picontrol supports these graphics commands:
+        - `picontrol graphics templates` → List available templates
+        - `picontrol graphics active` → GET active template
+        - `picontrol graphics show <id>` → Display template
+        - `picontrol graphics hide` → Hide graphics
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum: [status, templates, active, show, hide, clear]
+                templateId:
+                  type: string
+      responses:
+        '200':
+          description: Graphics action executed
+
+  /control/space:
+    post:
+      summary: "SPACE CONTROL via pigateway: Query spatial data"
+      operationId: controlSpace
+      tags:
+        - Ecosystem Integration
+      description: |
+        Picontrol supports these space commands:
+        - `picontrol space status` → GET scene status
+        - `picontrol space venue` → GET venue model
+        - `picontrol space solve <target>` → Solve PTZ for target
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum: [status, venue, solve]
+                target:
+                  type: string
+      responses:
+        '200':
+          description: Space action executed
+
+  /control/encoder:
+    post:
+      summary: "ENCODER CONTROL via pigateway: Manage Matrox encoder"
+      operationId: controlEncoder
+      tags:
+        - Ecosystem Integration
+      description: |
+        Picontrol supports these encoder commands:
+        - `picontrol encoder status` → GET encoder status
+        - `picontrol encoder start` → Start recording
+        - `picontrol encoder stop` → Stop recording
+        - `picontrol encoder settings` → GET/SET encoder parameters
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum: [status, start, stop, settings]
+      responses:
+        '200':
+          description: Encoder action executed
+
+components:
+  schemas:
+    CliCommand:
+      type: object
+      description: |
+        PiControl is a CLI-based control plane that communicates with other Pi services through pigateway.
+        
+        **Main command categories:**
+        1. `picontrol status` - Overall ecosystem status
+        2. `picontrol ecosystem [status|probe]` - Probe all services
+        3. `picontrol sound [status|probe]` - PiSound DSP status
+        4. `picontrol youtube <action>` - YouTube broadcast control
+        5. `picontrol tally <action>` - Tally light control
+        6. `picontrol voice <action>` - Audio capture & speech
+        7. `picontrol radio <action>` - Web radio relay
+        8. `picontrol atem <action>` - ATEM switcher control
+        9. `picontrol encoder <action>` - Encoder (Matrox) control
+        10. `picontrol matrix <action>` - Atlona matrix control
+        11. `picontrol camera <action>` - PTZ camera control
+        12. `picontrol rundown <action>` - Rundown engine control
+        13. `picontrol graphics <action>` - Graphics template control
+        14. `picontrol program <action>` - Presentation control
+        15. `picontrol space <action>` - 3D spatial solver
+        16. `picontrol perception [status|tracks]` - Neural tracker
+        17. `picontrol timer <action>` - Timer control
+        18. `picontrol world` - Fused World State
+        19. `picontrol transcripts` - Speech transcripts
+      properties:
+        command:
+          type: string
+          example: status
+        subcommand:
+          type: string
+          nullable: true
+        args:
+          type: array
+          items:
+            type: string
+          nullable: true
+
+    GlobalOptions:
+      type: object
+      description: Global options applicable to all commands
+      properties:
+        gateway:
+          type: string
+          description: Gateway URL
+          example: http://localhost:3000
+        apiKey:
+          type: string
+          description: API key / Bearer token
+        json:
+          type: boolean
+          description: Output as JSON
+        help:
+          type: boolean
+          description: Show help text
+
+tags:
+  - name: Ecosystem Integration
+    description: |
+      PiControl serves as the unified control plane UI and CLI for the Pi ecosystem.
+      
+      It does NOT expose an HTTP API itself, but instead provides:
+      1. **CLI commands** - `picontrol <service> <action>`
+      2. **Web UI** - Control plane interface (picontrol-ui service)
+      3. **Gateway coordination** - Communicates with pigateway which routes to individual services
+      
+      All endpoints listed here represent conceptual integrations where picontrol
+      acts as a client to pigateway and other Pi services. The actual API calls
+      are made by picontrol to those backend services.
+      
+      **Service URLs referenced by picontrol:**
+      - pigateway: http://localhost:3000 (default)
+      - pirundown: http://localhost:3400
+      - piswitch: http://localhost:3104
+      - picam: http://localhost:3100
+      - pispace: http://localhost:3203
+      - piencoder: http://localhost:3104
+      - pitimer: http://localhost:3403
+      - pigraphics: http://localhost:3201
+      - piprogram: http://localhost:3200
+      - piperception: http://localhost:3202
+      - pitube: http://localhost:3500
+      - pitally: http://localhost:3107
