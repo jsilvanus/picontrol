@@ -9,6 +9,8 @@ import { initYoutubeTab, setYoutubeTabActive, submitAdHocBroadcast, executeStopB
 import { initTallyTab, setTallyTabActive, sendDirectorCue } from "./tally-tab";
 import { initRadioTab, setRadioTabActive } from "./radio-tab";
 import { initSoundTab, setSoundTabActive, handlePisoundTelemetry } from "./sound-tab";
+import { dspRightsFor } from "./dsp-logic";
+import { handleDspValue, setDspRights } from "./dsp-page";
 import { initTimerTab, setTimerTabActive } from "./timer-tab";
 import { resolveApiUrl, resolveGatewayBaseUrl, setOutsideLan, setRuntimeGatewayBase } from "./config";
 import { currentRunId, openRunPage } from "./run-page";
@@ -2548,6 +2550,15 @@ function connectSse(): void {
     }
   });
 
+  // Live DSP values for the audio tab's DSP page (only applied while that page is open)
+  sse.addEventListener("dsp_value", (e) => {
+    try {
+      handleDspValue(JSON.parse((e as MessageEvent).data));
+    } catch {
+      // ignore
+    }
+  });
+
   sse.addEventListener("camera", (e) => {
     try {
       const payload = JSON.parse((e as MessageEvent).data) as {
@@ -3100,6 +3111,7 @@ async function bootstrap(): Promise<void> {
   const radioRoot = document.getElementById("radio-root");
   if (radioRoot) initRadioTab(radioRoot);
   const soundRoot = document.getElementById("sound-root");
+  setDspRights(dspRightsFor(session, isOutsideLan));
   if (soundRoot) initSoundTab(soundRoot, showToast);
   const timerRoot = document.getElementById("timer-root");
   if (timerRoot) initTimerTab(timerRoot);

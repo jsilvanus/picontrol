@@ -27,6 +27,7 @@ import {
   type GateState,
   type WriteProposal
 } from "./sound-gate";
+import { configureDspPage, mountDspPage, setDspPageOpen } from "./dsp-page";
 
 export interface ChannelMeta {
   id: string;
@@ -86,6 +87,9 @@ let activeMix: ActiveMixId = (localStorage.getItem(STORAGE_MIX_KEY) as ActiveMix
 let visibleChannelIds: Set<string> = loadVisibleChannels();
 let soundApiBase: string = resolveSoundBase();
 let toastCallback: ((msg: string) => void) | null = null;
+// Audio tab page: the mixer, or the DSP browser (object tree, values, watch toggles, drift)
+let soundPage: "mixer" | "dsp" = "mixer";
+let soundTabActive = false;
 
 // Write gate state (soft layer + hard layer as reported by pisound); null = not loaded / unavailable
 const gateStates: Record<GateLayer, GateState | null> = { dsp: null, agc: null };
@@ -190,6 +194,11 @@ async function apiCall<T>(method: string, path: string, body?: unknown): Promise
 export function initSoundTab(root: HTMLElement, showToast?: (msg: string) => void): void {
   containerEl = root;
   if (showToast) toastCallback = showToast;
+  configureDspPage({
+    request: apiCall,
+    propose: (method, path, body, doneMessage) => sendWrite(method, path, body, doneMessage),
+    toast: (msg) => toastCallback?.(msg)
+  });
 
   // Initialize local channels from ALL_CHANNELS
   for (const ch of ALL_CHANNELS) {
@@ -211,9 +220,22 @@ export function initSoundTab(root: HTMLElement, showToast?: (msg: string) => voi
 }
 
 export function setSoundTabActive(active: boolean): void {
+  soundTabActive = active;
+  syncDspOpen();
   if (active) {
     void fetchInitialMixState();
   }
+}
+
+/** The DSP page is open only while the audio tab is shown and the DSP page is selected. */
+function syncDspOpen(): void {
+  setDspPageOpen(soundTabActive && soundPage === "dsp");
+}
+
+function switchSoundPage(page: "mixer" | "dsp"): void {
+  soundPage = page;
+  render();
+  syncDspOpen();
 }
 
 async function fetchInitialMixState(): Promise<void> {
@@ -482,6 +504,13 @@ function render(): void {
 
   containerEl.innerHTML = `
     <div class="space-y-space-md select-none">
+      <!-- PAGE SWITCH: mixer or DSP browser -->
+      <div class="flex items-center gap-1 bg-surface-container-high p-1 rounded-xl border border-outline-variant/30 w-fit">
+        <button type="button" id="sound-page-mixer-btn" class="px-3 py-1.5 rounded-lg font-label-sm text-[11px] font-bold uppercase transition-all ${soundPage === "mixer" ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:bg-surface-container-highest"}">Mikseri</button>
+        <button type="button" id="sound-page-dsp-btn" class="px-3 py-1.5 rounded-lg font-label-sm text-[11px] font-bold uppercase transition-all ${soundPage === "dsp" ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:bg-surface-container-highest"}">DSP</button>
+      </div>
+
+      <div id="sound-mixer-page" class="${soundPage === "mixer" ? "" : "hidden"} space-y-space-md">
       <!-- 0. WRITE GATE PANEL (soft layers) -->
       <div id="sound-gate-panel"></div>
 
@@ -545,6 +574,10 @@ function render(): void {
 
       <!-- 3. CHANNEL STRIPS CONTAINER -->
       <div id="sound-channel-grid"></div>
+      </div>
+
+      <!-- 7. DSP PAGE (object tree, live values, watch toggles, read now, drift) -->
+      <div id="sound-dsp-page" class="${soundPage === "dsp" ? "" : "hidden"}"></div>
     </div>
 
     <!-- 4. CHANNEL VISIBILITY CONFIGURATION MODAL -->
@@ -662,11 +695,16 @@ function render(): void {
   renderMasterOutputs();
   renderChannelGrid();
   renderGatePanel();
+  const dspEl = document.getElementById("sound-dsp-page");
+  if (dspEl && soundPage === "dsp") mountDspPage(dspEl);
+  syncDspOpen();
 }
 
 function bindTopEvents(): void {
   document.getElementById("sound-mix-sali-btn")?.addEventListener("click", () => switchActiveMix("sali"));
   document.getElementById("sound-mix-striimi-btn")?.addEventListener("click", () => switchActiveMix("striimi"));
+  document.getElementById("sound-page-mixer-btn")?.addEventListener("click", () => switchSoundPage("mixer"));
+  document.getElementById("sound-page-dsp-btn")?.addEventListener("click", () => switchSoundPage("dsp"));
   document.getElementById("sound-config-channels-btn")?.addEventListener("click", openChannelConfigModal);
   document.getElementById("sound-reset-btn")?.addEventListener("click", openResetModal);
   document.getElementById("sound-refresh-btn")?.addEventListener("click", () => {
