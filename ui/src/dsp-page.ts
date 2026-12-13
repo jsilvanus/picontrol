@@ -2,15 +2,18 @@
  * DSP page of the audio tab: searchable object -> group -> point tree from the effective catalog, live values
  * with unit and stale badge, watch toggles, "Read now" per object (sweep) and the drift summary.
  *
- * Live values come from the SSE stream the page already has (dsp_value, see sound-tab.ts). The page reads the
- * values once when it opens, and while it is closed it ignores the stream, so no meter is painted and nothing
- * polls. The only polling is the sweep job status after "Read now", until the job is done.
+ * Live values come from the SSE stream the page already has (dsp_value, see sound-tab.ts). The SSE connection
+ * does not keep meters on: the meter points are subscribed only while this page holds a meter lease (see
+ * dsp-meter-lease.ts). The lease is held while the page is open and the document is visible. While the page is
+ * closed the stream is ignored, so no meter is painted. The only polling is the sweep job status after
+ * "Read now", until the job is done, and the lease renewal.
  *
  * Value edits never send anything themselves: they call the injected propose function, which is the mixer's
  * sendWrite (202 proposal -> confirm dialog, PA double confirmation unchanged).
  */
 
 import { errorMessage } from "./sound-gate";
+import { createMeterLeaseController, type MeterLeaseController } from "./dsp-meter-lease";
 import {
   applyLiveValue,
   catalogPath,
@@ -52,8 +55,13 @@ export interface DspPageDeps {
   request: <T>(method: string, path: string, body?: unknown) => Promise<DspApiResult<T>>;
   /** Sends a write through the mixer's proposal flow (opens the confirm dialog on 202). */
   propose: (method: string, path: string, body: unknown, doneMessage: string) => Promise<void>;
+  /** Fire-and-forget request that outlives the page (fetch keepalive), for releasing the meter lease on unload. */
+  keepalive: (method: string, path: string) => void;
   toast: (message: string) => void;
 }
+
+const leaseSetTimer = (fn: () => void, ms: number): unknown => setTimeout(fn, ms);
+const leaseClearTimer = (handle: unknown): void => clearTimeout(handle as ReturnType<typeof setTimeout>);
 
 const SWEEP_POLL_MS = 600;
 const SWEEP_MAX_POLLS = 400;
@@ -96,9 +104,22 @@ const state: PageState = {
 let root: HTMLElement | null = null;
 let boundRoot: HTMLElement | null = null;
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
+let lease: MeterLeaseController | null = null;
 
 export function configureDspPage(deps: DspPageDeps): void {
   state.deps = deps;
+  if (lease) return;
+  lease = createMeterLeaseController({
+    request: (method, path, body) => deps.request(method, path, body),
+    keepalive: deps.keepalive,
+    isVisible: () => document.visibilityState === "visible",
+    setTimer: leaseSetTimer,
+    clearTimer: leaseClearTimer
+  });
+  document.addEventListener("visibilitychange", () => lease?.visibilityChanged());
+  // pagehide covers unload and bfcache; beforeunload is the fallback for browsers that skip it
+  window.addEventListener("pagehide", () => lease?.pageHide());
+  window.addEventListener("beforeunload", () => lease?.pageHide());
 }
 
 export function setDspRights(rights: DspRights): void {
@@ -107,12 +128,14 @@ export function setDspRights(rights: DspRights): void {
 }
 
 /**
- * Opening the page reads the tree, values, watch budget and drift once. Closing it stops sweep polling and
- * makes handleDspValue ignore the stream (so meters are not painted while the page is closed).
+ * Opening the page reads the tree, values, watch budget and drift once, and takes a meter lease (the lease is
+ * only held while the document is visible too). Closing it stops sweep polling, releases the lease and makes
+ * handleDspValue ignore the stream (so meters are not painted while the page is closed).
  */
 export function setDspPageOpen(open: boolean): void {
   const wasOpen = state.open;
   state.open = open;
+  lease?.setPageOpen(open);
   if (open && !wasOpen) void reloadAll();
 }
 

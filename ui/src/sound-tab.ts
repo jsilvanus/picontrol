@@ -197,6 +197,10 @@ export function initSoundTab(root: HTMLElement, showToast?: (msg: string) => voi
   configureDspPage({
     request: apiCall,
     propose: (method, path, body, doneMessage) => sendWrite(method, path, body, doneMessage),
+    // Unload-safe: keepalive lets the lease release go out while the page is going away (server expiry backstops it)
+    keepalive: (method, path) => {
+      void fetch(`${soundApiBase}${path}`, { method, keepalive: true }).catch(() => undefined);
+    },
     toast: (msg) => toastCallback?.(msg)
   });
 
