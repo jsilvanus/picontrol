@@ -42,11 +42,6 @@
           <span class="text-on-surface" id="top-auth-label">UNLOCKED</span>
         </button>
 
-        <!-- Matrix Safety Lock Button (shown on Inputs/Matrix tab) -->
-        <button id="lockToggleBtn" type="button" onclick="toggleMatrixLock()" class="hidden items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant/40 text-[10px] font-label-sm font-bold uppercase transition-all active:scale-95">
-          <span class="material-symbols-outlined text-[14px] text-tertiary" id="lockIcon">lock_open</span>
-          <span class="text-tertiary" id="lockLabel">UNLOCKED</span>
-        </button>
 
         <!-- Live SSE Status Pill -->
         <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant/30 text-on-surface-variant text-[10px] font-label-sm font-semibold">
@@ -205,6 +200,14 @@
     <!-- TAB 2: PIMATRIX INPUTS / MATRIX ROUTING                             -->
     <!-- =================================================================== -->
     <section id="tab-inputs" class="tab-panel w-full px-margin pb-space-xl gap-space-md pt-2 select-none">
+      <!-- Matrix safety lock: shown here on the Inputs tab only, so the header has one lock indicator (the session one) -->
+      <div class="flex justify-end">
+        <!-- Matrix Safety Lock Button (shown on Inputs/Matrix tab) -->
+        <button id="lockToggleBtn" type="button" onclick="toggleMatrixLock()" class="hidden items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant/40 text-[10px] font-label-sm font-bold uppercase transition-all active:scale-95">
+          <span class="material-symbols-outlined text-[14px] text-tertiary" id="lockIcon">lock_open</span>
+          <span class="text-tertiary" id="lockLabel">UNLOCKED</span>
+        </button>
+      </div>
       <!-- Destination Cards Grid (Atlona AT-UHD-PRO3-44M via AMX NetLinx) -->
       <div class="flex flex-col gap-space-md w-full" id="destinationMatrix">
 
