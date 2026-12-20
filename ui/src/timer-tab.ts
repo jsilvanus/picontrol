@@ -403,6 +403,18 @@ async function saveEditorTimer(): Promise<void> {
   }
 }
 
+/** The newest run of one timer in the run history, as one line for its card. */
+function lastRunText(timerId: string): string {
+  let last: TimerRunRecord | undefined;
+  for (const run of recentRuns) {
+    if (run.timerId === timerId && (last === undefined || run.startedAt > last.startedAt)) last = run;
+  }
+  if (last === undefined) return "No runs yet";
+  const when = new Date(last.startedAt).toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const failed = last.status === "failed" ? " (failed)" : "";
+  return `Last run: ${last.status}${failed}, ${last.phase}, ${when}`;
+}
+
 function render(): void {
   if (!containerEl) return;
 
@@ -597,6 +609,11 @@ function render(): void {
                     </span>
                   ` : ""}
                 </div>
+              </div>
+
+              <!-- LAST RUN (from the run history; pitimer does not expose a next-run time) -->
+              <div class="text-[11px] text-on-surface-variant flex items-center gap-1">
+                <span class="material-symbols-outlined text-[14px]">history</span> ${lastRunText(t.id)}
               </div>
 
               <!-- CARD ACTIONS -->
