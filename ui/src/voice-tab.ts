@@ -47,7 +47,6 @@ const CAPTURE_MODES: CaptureMode[] = ["on", "off", "auto", "schedule"];
 const MODE_LABEL: Record<Mode | CaptureMode, string> = { on: "On", off: "Off", auto: "Auto", schedule: "Schedule" };
 const POLL_MS = 2500;
 
-const base = resolveVoiceBase();
 let root: HTMLElement | null = null;
 let timer: number | undefined;
 let busy = false;
@@ -71,6 +70,9 @@ export function resolveVoiceBase(search: string = window.location.search): strin
 }
 
 function resolveVoiceEndpoint(path: string): string {
+  // Read at call time: bootstrap picks the relay after this module loads, and a base fixed at import time
+  // sends outside-LAN calls to the page origin without the relay session cookie (401 "Unauthorized").
+  const base = resolveVoiceBase();
   const clean = path.startsWith("/api/v1/") ? path.slice("/api/v1".length) : path.startsWith("/") ? path : `/${path}`;
   if (base.endsWith("/api/v1/voice") || base === "/api/v1/voice") {
     return `${base}${clean}`;
