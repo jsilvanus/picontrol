@@ -3041,32 +3041,23 @@ async function bootstrap(): Promise<void> {
       sessionStorage.removeItem("tunnus_oidc_state");
       sessionStorage.removeItem("tunnus_oidc_verifier");
       try {
-        const issuer = "https://kehitys.riihimaenseurakunta.fi/identity";
-        const tokenRes = await fetch(`${issuer}/token`, {
+        const loginRes = await fetch(`${uiBase}/ui/api/login`, {
           method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            grant_type: "authorization_code",
-            client_id: "pigateway",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
             code: authCode,
-            redirect_uri: new URL(window.location.pathname, window.location.origin).href,
-            ...(codeVerifier ? { code_verifier: codeVerifier } : {})
+            redirectUri: new URL(window.location.pathname, window.location.origin).href,
+            codeVerifier
           })
         });
-        if (tokenRes.ok) {
-          const tokenData = (await tokenRes.json()) as { access_token?: string; id_token?: string };
-          const token = tokenData.access_token || tokenData.id_token;
-          if (token && uiBase) {
-            await fetch(`${uiBase}/ui/api/login`, {
-              method: "POST",
-              credentials: "include",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ token })
-            });
-          }
-        }
+        if (!loginRes.ok) throw new Error("Tunnus login rejected");
       } catch {
-        // Tunnus token exchange fallback
+        const errorMsg = document.getElementById("auth-error-msg");
+        if (errorMsg) {
+          errorMsg.textContent = "Tunnus login failed. Please retry or use the PIN.";
+          errorMsg.classList.remove("hidden");
+        }
       }
       urlParams.delete("code");
       urlParams.delete("state");
