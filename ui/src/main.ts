@@ -343,15 +343,8 @@ export function applyEcosystemVisibility(eco: EcosystemStatus): void {
   // 1. Bottom bar: the user's choice, and the ecosystem's in-use state for the managed modules
   applyBottomBarVisibility();
 
-  // 2. Fast Sound navigation button in header
-  const topSoundBtn = document.getElementById("top-sound-btn");
-  if (topSoundBtn) {
-    const soundInUse = eco.inUseTabs.includes("sound");
-    topSoundBtn.classList.toggle("hidden", !soundInUse);
-    topSoundBtn.classList.toggle("inline-flex", soundInUse);
-  }
 
-  // 3. Header ecosystem badge
+  // 2. Header ecosystem badge
   const ecoDot = document.getElementById("ecosystem-dot");
   const ecoText = document.getElementById("ecosystem-status-text");
   const count = eco.activePlugins?.length ?? 0;
@@ -362,7 +355,7 @@ export function applyEcosystemVisibility(eco: EcosystemStatus): void {
     ecoDot.className = "w-2 h-2 rounded-full " + (count > 0 ? "bg-emerald-500 animate-pulse" : "bg-amber-500");
   }
 
-  // 4. More destinations / All Applications modal tiles
+  // 3. More destinations / All Applications modal tiles
   const compMap: Record<string, string> = {
     sound: "pisound",
     radio: "radioRelay",
@@ -388,7 +381,7 @@ export function applyEcosystemVisibility(eco: EcosystemStatus): void {
     }
   }
 
-  // 5. If current tab is inactive and not outputs, fall back to outputs
+  // 4. If current tab is inactive and not outputs, fall back to outputs
   if (activeTab !== "outputs" && !eco.inUseTabs.includes(activeTab)) {
     switchTab("outputs", true);
     showToast(`Navigated to Outputs (${activeTab} is currently not in use)`);

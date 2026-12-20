@@ -105,9 +105,6 @@ export function applyModuleVisibility(serverModules?: string[] | null, isOutside
   const moreMv = document.getElementById("more-tile-multiview");
   if (moreMv) moreMv.style.display = showMultiview ? "" : "none";
 
-  // Fast Sound button in header
-  const topSound = document.getElementById("top-sound-btn");
-  if (topSound) topSound.style.display = effective.has("pisound") ? "inline-flex" : "none";
 }
 
 /**
