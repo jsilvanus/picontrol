@@ -1665,6 +1665,57 @@ function updateAtemPolling(): void {
   setAtemActive(activeTab === "cameras" && camFocusMode === "dual");
 }
 
+/** The HLS player per feed box, so a re-render can stop the old stream first. */
+const relayHlsByBox = new WeakMap<HTMLElement, { destroy(): void }>();
+const HLS_JS_URL = "https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js";
+
+/** The MediaMTX path name of a preview URL: the last segment of `<base>/<source id>`. */
+function previewPathName(url: string): string | null {
+  try {
+    const last = new URL(url).pathname.split("/").filter(Boolean).pop();
+    return last ? decodeURIComponent(last) : null;
+  } catch {
+    return null;
+  }
+}
+
+function stopRelayPreview(box: HTMLElement): void {
+  relayHlsByBox.get(box)?.destroy();
+  relayHlsByBox.delete(box);
+}
+
+/** hls.js from the CDN, loaded once and only when the browser cannot play HLS natively. */
+function loadHlsJs(): Promise<unknown> {
+  const w = window as unknown as { Hls?: unknown };
+  if (w.Hls) return Promise.resolve(w.Hls);
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = HLS_JS_URL;
+    script.onload = () => resolve(w.Hls);
+    script.onerror = () => reject(new Error("hls.js did not load"));
+    document.head.appendChild(script);
+  });
+}
+
+async function playRelayPreview(box: HTMLElement, video: HTMLVideoElement, src: string): Promise<void> {
+  try {
+    if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.src = src;
+    } else {
+      type HlsCtor = { isSupported(): boolean; new (cfg: object): { loadSource(url: string): void; attachMedia(el: HTMLVideoElement): void; destroy(): void } };
+      const Hls = (await loadHlsJs()) as HlsCtor;
+      if (!Hls.isSupported() || !box.contains(video)) return;
+      const hls = new Hls({ lowLatencyMode: true });
+      hls.loadSource(src);
+      hls.attachMedia(video);
+      relayHlsByBox.set(box, hls);
+    }
+    void video.play().catch(() => undefined);
+  } catch {
+    // No picture: the box keeps its black background. The header light still shows the stream state.
+  }
+}
+
 function renderCameraFeedViewport(camId: "cam1" | "cam2", idx: 1 | 2): void {
   const feedBox = document.getElementById(`cam-feed-box-${idx}`);
   if (!feedBox) return;
@@ -1676,13 +1727,21 @@ function renderCameraFeedViewport(camId: "cam1" | "cam2", idx: 1 | 2): void {
 
   // Show live MediaMTX preview iframe when receiving and MediaMTX preview URL is available;
   // otherwise render the "Not Connected" picture!
-  const desiredKey = isReceiving && previewUrl ? `iframe:${previewUrl}` : `offline:${camId}`;
+  // Through the internet relay the MediaMTX iframe (LAN address, WebRTC over UDP) cannot be reached, so the relay
+  // serves the same path as HLS through the Tunnus login and a video element plays it.
+  const relayName = relayMode && isReceiving && previewUrl ? previewPathName(previewUrl) : null;
+  const desiredKey = relayName ? `relay:${relayName}` : isReceiving && previewUrl ? `iframe:${previewUrl}` : `offline:${camId}`;
   if (feedBox.getAttribute("data-render-key") === desiredKey) {
     return;
   }
   feedBox.setAttribute("data-render-key", desiredKey);
+  stopRelayPreview(feedBox);
 
-  if (isReceiving && previewUrl) {
+  if (relayName) {
+    feedBox.innerHTML = `<video class="w-full h-full object-cover bg-black" muted playsinline autoplay aria-label="Live preview of ${getCameraDisplayName(camId)}"></video>`;
+    const video = feedBox.querySelector("video");
+    if (video) void playRelayPreview(feedBox, video, resolveApiUrl(`/api/v1/preview/${encodeURIComponent(relayName)}/index.m3u8`));
+  } else if (isReceiving && previewUrl) {
     feedBox.innerHTML = `<iframe src="${previewUrl}" class="w-full h-full border-0 pointer-events-none" allow="autoplay; fullscreen"></iframe>`;
   } else {
     const camTitle = getCameraDisplayName(camId).toUpperCase();
@@ -3041,32 +3100,23 @@ async function bootstrap(): Promise<void> {
       sessionStorage.removeItem("tunnus_oidc_state");
       sessionStorage.removeItem("tunnus_oidc_verifier");
       try {
-        const issuer = "https://kehitys.riihimaenseurakunta.fi/identity";
-        const tokenRes = await fetch(`${issuer}/token`, {
+        const loginRes = await fetch(`${uiBase}/ui/api/login`, {
           method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            grant_type: "authorization_code",
-            client_id: "pigateway",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
             code: authCode,
-            redirect_uri: new URL(window.location.pathname, window.location.origin).href,
-            ...(codeVerifier ? { code_verifier: codeVerifier } : {})
+            redirectUri: new URL(window.location.pathname, window.location.origin).href,
+            codeVerifier
           })
         });
-        if (tokenRes.ok) {
-          const tokenData = (await tokenRes.json()) as { access_token?: string; id_token?: string };
-          const token = tokenData.access_token || tokenData.id_token;
-          if (token && uiBase) {
-            await fetch(`${uiBase}/ui/api/login`, {
-              method: "POST",
-              credentials: "include",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ token })
-            });
-          }
-        }
+        if (!loginRes.ok) throw new Error("Tunnus login rejected");
       } catch {
-        // Tunnus token exchange fallback
+        const errorMsg = document.getElementById("auth-error-msg");
+        if (errorMsg) {
+          errorMsg.textContent = "Tunnus login failed. Please retry or use the PIN.";
+          errorMsg.classList.remove("hidden");
+        }
       }
       urlParams.delete("code");
       urlParams.delete("state");
