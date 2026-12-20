@@ -1,6 +1,6 @@
 // Rules tab: event rules from pigateway (/api/v1/rules). Lists each rule with its state, enables and disables it,
 // pauses it for a preset duration, runs a replay dry run, and shows the audit log (newest first, last 50).
-// Rules are created and edited through the API and CLI only; this tab never calls create, replace, delete or validate.
+// Rules are created and replaced from the editor (POST and PUT, LAN only on the gateway). This tab never deletes a rule.
 // Every request uses relative paths, so the credentialed fetch installed for the UI listener base applies (see ui-access.ts).
 
 import { bindBackdropDismiss } from "./dialog-dismiss";
@@ -8,15 +8,21 @@ import { escapeHtml } from "./dsp-logic";
 import {
   actionsBanner,
   describeApiError,
+  documentId,
+  documentText,
   formatClock,
   formatLogEntries,
   isPaused,
   logPath,
+  newRuleDocument,
   normalizeRulesList,
+  parseRuleDocument,
   PAUSE_PRESETS,
   pausePreset,
   replayTestRequest,
+  rulePath,
   ruleBadges,
+  saveRequest,
   RULES_LOG_LIMIT,
   RULES_NOT_CONFIGURED_MESSAGE,
   RULES_POLL_MS,
@@ -27,7 +33,8 @@ import {
   type LogLine,
   type RuleView,
   type RulesListView,
-  type TestSummary
+  type TestSummary,
+  validateRequest
 } from "./rules-logic";
 
 class RulesApiError extends Error {
@@ -41,6 +48,10 @@ class RulesApiError extends Error {
 
 let containerEl: HTMLElement | null = null;
 let confirmEl: HTMLDialogElement | null = null;
+let editorEl: HTMLDialogElement | null = null;
+let editorIsNew = false;
+let editorBusy = false;
+let editorMessage: { tone: "error" | "ok"; text: string } | null = null;
 let pollTimer: number | undefined;
 let isTabActive = false;
 let refreshing = false;
@@ -72,6 +83,8 @@ export function initRulesTab(root: HTMLElement): void {
   containerEl = root;
   confirmEl = document.getElementById("rules-confirm-modal") as HTMLDialogElement | null;
   bindBackdropDismiss(confirmEl);
+  editorEl = document.getElementById("rules-editor-modal") as HTMLDialogElement | null;
+  editorEl?.addEventListener("click", onEditorClick);
   root.addEventListener("click", onClick);
   root.addEventListener("change", onChange);
   document.addEventListener("visibilitychange", () => syncPolling(true));
@@ -105,7 +118,7 @@ function syncPolling(refreshNow: boolean): void {
   }
 }
 
-async function apiFetch<T>(path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> {
+async function apiFetch<T>(path: string, method: "GET" | "POST" | "PUT" = "GET", body?: unknown): Promise<T> {
   const init: RequestInit = { method, cache: "no-store" };
   if (body !== undefined) {
     init.headers = { "Content-Type": "application/json" };
@@ -231,6 +244,120 @@ async function runReplayTest(id: string): Promise<void> {
   render();
 }
 
+// ---- Rule editor (create and replace; the gateway answers 403 off the LAN or without the right) ----------------------
+
+function editorArea(): HTMLTextAreaElement | null {
+  return document.getElementById("rules-editor-text") as HTMLTextAreaElement | null;
+}
+
+function setEditorMessage(message: { tone: "error" | "ok"; text: string } | null): void {
+  editorMessage = message;
+  const el = document.getElementById("rules-editor-message");
+  if (!el) return;
+  el.textContent = message?.text ?? "";
+  el.className = `text-xs break-words min-h-[1rem] ${message?.tone === "ok" ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"}`;
+}
+
+function setEditorBusy(busy: boolean): void {
+  editorBusy = busy;
+  editorEl?.querySelectorAll<HTMLButtonElement>("[data-rules-editor]").forEach((button) => {
+    button.disabled = busy;
+  });
+}
+
+/** Opens the editor on a new rule (a template) or on a saved rule's JSON, read through GET /api/v1/rules/:id. */
+async function openEditor(isNew: boolean, id?: string): Promise<void> {
+  const dialog = editorEl;
+  const area = editorArea();
+  if (!dialog || !area || editorBusy) return;
+  editorIsNew = isNew;
+  const titleEl = document.getElementById("rules-editor-title");
+  if (isNew) {
+    area.value = documentText(newRuleDocument());
+    if (titleEl) titleEl.textContent = "New rule";
+  } else {
+    if (id === undefined) return;
+    try {
+      const raw = await apiFetch<unknown>(rulePath(id));
+      area.value = documentText(raw);
+    } catch (err: unknown) {
+      actionError = messageOf(err);
+      render();
+      return;
+    }
+    if (titleEl) titleEl.textContent = `Edit "${id}"`;
+  }
+  setEditorMessage(null);
+  if (!dialog.open) dialog.showModal();
+}
+
+function currentDocument(): ReturnType<typeof parseRuleDocument> {
+  return parseRuleDocument(editorArea()?.value ?? "");
+}
+
+/** Dry check through POST /api/v1/rules/validate. Nothing is saved. */
+async function editorValidate(): Promise<void> {
+  const parsed = currentDocument();
+  if (!parsed.ok) {
+    setEditorMessage({ tone: "error", text: parsed.error });
+    return;
+  }
+  setEditorBusy(true);
+  try {
+    const spec = validateRequest(parsed.doc);
+    await apiFetch(spec.path, spec.method, spec.body);
+    setEditorMessage({ tone: "ok", text: "Valid. Nothing is saved yet." });
+  } catch (err: unknown) {
+    setEditorMessage({ tone: "error", text: messageOf(err) });
+  } finally {
+    setEditorBusy(false);
+  }
+}
+
+/** Saves through POST (new) or PUT (replace). The gateway checks the rules, the LAN and the live or armed rights. */
+async function editorSave(): Promise<void> {
+  const parsed = currentDocument();
+  if (!parsed.ok) {
+    setEditorMessage({ tone: "error", text: parsed.error });
+    return;
+  }
+  const id = documentId(parsed.doc) ?? "";
+  setEditorBusy(true);
+  let saved = false;
+  try {
+    const spec = saveRequest(parsed.doc, editorIsNew);
+    await apiFetch(spec.path, spec.method, spec.body);
+    saved = true;
+  } catch (err: unknown) {
+    setEditorMessage({ tone: "error", text: messageOf(err) });
+  } finally {
+    setEditorBusy(false);
+  }
+  if (saved) {
+    actionError = null;
+    notice = `Saved "${id}" (${parsed.doc["mode"] === "live" ? "live" : "dry"}, ${parsed.doc["enabled"] === false ? "disabled" : "enabled"}).`;
+    editorIsNew = false;
+    editorEl?.close();
+  }
+  await refresh();
+}
+
+function onEditorClick(event: Event): void {
+  const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-rules-editor]");
+  if (!target || editorBusy) return;
+  switch (target.dataset.rulesEditor) {
+    case "validate":
+      void editorValidate();
+      break;
+    case "save":
+      void editorSave();
+      break;
+    case "cancel":
+      editorEl?.close();
+      break;
+  }
+}
+
 function onClick(event: Event): void {
   const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-rules-action]");
   if (!target || !containerEl?.contains(target)) return;
@@ -242,6 +369,12 @@ function onClick(event: Event): void {
       break;
     case "disable":
       void toggleRule(id, false);
+      break;
+    case "new-rule":
+      void openEditor(true);
+      break;
+    case "edit-rule":
+      void openEditor(false, id);
       break;
     case "pause-menu":
       pauseOpenRuleId = pauseOpenRuleId === id ? null : id;
@@ -350,6 +483,7 @@ function ruleCardHtml(rule: RuleView, now: number): string {
     }
     actions.push(`<button type="button" data-rules-action="disable" data-rule-id="${id}" class="${buttonClass("danger")}" ${disabledAll ? "disabled" : ""}>Disable</button>`);
   }
+  actions.push(`<button type="button" data-rules-action="edit-rule" data-rule-id="${id}" class="${buttonClass("neutral")}" ${busy ? "disabled" : ""}>Edit</button>`);
   actions.push(`<button type="button" data-rules-action="test" data-rule-id="${id}" class="${buttonClass("neutral")}" ${disabledAll ? "disabled" : ""}>${busy ? "Testing…" : "Test (replay)"}</button>`);
 
   const pauseMenu = pauseOpenRuleId === rule.id && !paused
@@ -440,7 +574,7 @@ function render(): void {
     : listView === null
       ? `<p class="text-sm text-on-surface-variant">Loading rules…</p>`
       : rules.length === 0
-        ? `<p class="text-sm text-on-surface-variant">No rules are loaded. Rules are created and edited through the API or the CLI.</p>`
+        ? `<p class="text-sm text-on-surface-variant">No rules are loaded yet. Use New rule to add one.</p>`
         : `<div class="grid grid-cols-1 lg:grid-cols-2 gap-3">${rules.map((r) => ruleCardHtml(r, now)).join("")}</div>`;
 
   const html = `
@@ -454,10 +588,11 @@ function render(): void {
           <div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
             <span class="material-symbols-outlined text-2xl">rule</span>
           </div>
-          <div class="min-w-0">
+          <div class="min-w-0 flex-1">
             <h2 class="text-base font-bold text-on-surface">Event rules</h2>
-            <p class="text-xs text-on-surface-variant">Check state, pause, enable or disable, and dry-run a rule. Rules are edited via the API or CLI only.</p>
+            <p class="text-xs text-on-surface-variant">Check state, pause, enable or disable, dry-run and edit a rule. New rules start dry.</p>
           </div>
+          <button type="button" data-rules-action="new-rule" class="${buttonClass("primary")} flex-shrink-0">New rule</button>
         </div>
         ${bannerBlock}
       </div>

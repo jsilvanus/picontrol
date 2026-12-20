@@ -108,7 +108,7 @@ export interface LogLine {
 }
 
 export interface RequestSpec {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PUT";
   path: string;
   body?: unknown;
 }
@@ -446,4 +446,64 @@ export function summarizeTest(raw: unknown): TestSummary | null {
     nextCheckAt: typeof raw["nextCheckAt"] === "string" ? raw["nextCheckAt"] : null,
     truncated: raw["truncated"] === true,
   };
+}
+
+/**
+ * A new rule for the editor. It is valid as saved: dry, not armed, and its one action is `emit`, which only publishes
+ * a bus event (no contact, no device). The author changes the trigger, the condition and the actions from here.
+ */
+export function newRuleDocument(id: string = "new-rule"): Record<string, unknown> {
+  return {
+    id,
+    name: "New rule",
+    enabled: true,
+    mode: "dry",
+    armed: false,
+    tags: [],
+    trigger: { events: ["youtube"] },
+    when: { all: [{ field: "youtube.state", op: "eq", value: "offline" }], for: "20s" },
+    then: [{ type: "emit", data: {} }],
+    else: []
+  };
+}
+
+/** The rule id a document carries, or null when it is not a string. */
+export function documentId(doc: unknown): string | null {
+  return isRecord(doc) && typeof doc["id"] === "string" ? doc["id"] : null;
+}
+
+/**
+ * Parses the editor's text. Returns the parsed object, or an error to show above the editor. Only the JSON form and the
+ * id are checked here; the gateway checks the rest (its answer comes back through describeApiError).
+ */
+export function parseRuleDocument(text: string): { ok: true; doc: Record<string, unknown> } | { ok: false; error: string } {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (err: unknown) {
+    return { ok: false, error: `Not valid JSON: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  if (!isRecord(value)) return { ok: false, error: "The rule must be a JSON object." };
+  const id = documentId(value);
+  if (id === null) return { ok: false, error: "The rule needs an \"id\" string." };
+  if (!isSafeRuleId(id)) return { ok: false, error: "The id must be 1 to 64 of a-z, 0-9 and -." };
+  return { ok: true, doc: value };
+}
+
+/** Dry check of a document. Nothing is saved. */
+export function validateRequest(doc: Record<string, unknown>): RequestSpec {
+  return { method: "POST", path: "/api/v1/rules/validate", body: doc };
+}
+
+/** Save a new rule (POST, the gateway answers 409 when the id exists) or replace an existing one (PUT by id). */
+export function saveRequest(doc: Record<string, unknown>, isNew: boolean): RequestSpec {
+  const id = documentId(doc);
+  if (id === null || !isSafeRuleId(id)) throw new Error("the rule needs a valid id");
+  if (isNew) return { method: "POST", path: "/api/v1/rules", body: doc };
+  return { method: "PUT", path: rulePath(id), body: doc };
+}
+
+/** The rule's own JSON for the editor: two-space indent, one trailing newline. */
+export function documentText(doc: unknown): string {
+  return `${JSON.stringify(doc, null, 2)}\n`;
 }

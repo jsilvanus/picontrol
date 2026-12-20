@@ -694,13 +694,9 @@
       <div id="radio-root" class="space-y-space-md"></div>
     </section>
 
-    <!-- TAB 10: TIMER (PiTimer) -->
-    <section id="tab-timer" class="tab-panel w-full px-margin pb-6 gap-space-md pt-4 space-y-space-md">
-      <div id="timer-root" class="space-y-space-md"></div>
-    </section>
-
-    <!-- TAB 11: RULES (pigateway event rules, module "rules") -->
+    <!-- TAB 10: TIMERS & RULES. One page: PiTimer schedules (timer-root), then pigateway event rules (rules-root, module "rules") -->
     <section id="tab-rules" class="tab-panel w-full px-margin pb-6 gap-space-md pt-4 space-y-space-md">
+      <div id="timer-root" class="space-y-space-md"></div>
       <div id="rules-root" class="space-y-space-md"></div>
     </section>
 
@@ -1382,6 +1378,7 @@
           </button>
         </div>
       </div>
+      <div id="bottom-bar-settings" class="space-y-0.5 pb-2 border-b border-outline-variant/30"></div>
 
       <div class="grid grid-cols-2 gap-2 pt-1" id="more-modal-grid">
         <!-- 1. Äänimikseri (PiSound) -->
@@ -1448,19 +1445,11 @@
           <span class="text-[9px] text-on-surface-variant">Slides & Pipeline</span>
         </button>
 
-        <!-- 9. PiTimer (Deterministic Action Runner & Schedules) -->
-        <button type="button" id="more-tile-timer" data-tab="timer" onclick="selectMoreTab('timer')" class="p-3 rounded-xl bg-surface-container hover:bg-primary-container hover:text-on-primary text-on-surface flex flex-col items-center justify-center gap-1.5 transition-all text-center border border-outline-variant/20 shadow-xs relative">
-          <span class="w-2 h-2 rounded-full bg-emerald-500 absolute top-2.5 right-2.5" id="more-badge-timer" title="Active"></span>
-          <span class="material-symbols-outlined text-[24px]">timer</span>
-          <span class="font-label-sm text-[11px] uppercase font-bold">PiTimer</span>
-          <span class="text-[9px] text-on-surface-variant">Schedules & Runner</span>
-        </button>
-
-        <!-- 9b. Event rules (pigateway /api/v1/rules, module "rules") -->
+        <!-- 9b. Timers & event rules (one page; pitimer and pigateway /api/v1/rules, module "rules") -->
         <button type="button" id="more-tile-rules" data-tab="rules" onclick="selectMoreTab('rules')" class="p-3 rounded-xl bg-surface-container hover:bg-primary-container hover:text-on-primary text-on-surface flex flex-col items-center justify-center gap-1.5 transition-all text-center border border-outline-variant/20 shadow-xs relative">
           <span class="material-symbols-outlined text-[24px]">rule</span>
-          <span class="font-label-sm text-[11px] uppercase font-bold">Rules</span>
-          <span class="text-[9px] text-on-surface-variant">Event rules & audit log</span>
+          <span class="font-label-sm text-[11px] uppercase font-bold">Timers & rules</span>
+          <span class="text-[9px] text-on-surface-variant">Schedules, event rules & audit</span>
         </button>
 
         <!-- 10. Multiview Screen -->
@@ -1541,6 +1530,21 @@
         <button type="submit" value="confirm" id="rules-confirm-ok" class="px-4 py-1.5 rounded-lg bg-error text-on-error text-[11px] font-bold uppercase">Disable</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- RULES: EDITOR (create and replace, JSON; the gateway checks it and the LAN and rights) -->
+  <dialog id="rules-editor-modal" class="broadcast-dialog" aria-labelledby="rules-editor-title">
+    <div class="bg-surface-container-low rounded-2xl w-full max-w-2xl p-4 shadow-xl border border-outline-variant/40 space-y-3 overflow-y-auto max-h-[calc(100dvh-2rem)]">
+      <h4 class="font-headline-sm text-[15px] font-bold text-on-surface" id="rules-editor-title">New rule</h4>
+      <p class="text-[11px] text-on-surface-variant">A rule is JSON. New rules are dry: they evaluate and log but run nothing. Making a rule live or armed needs a LAN admin.</p>
+      <textarea id="rules-editor-text" spellcheck="false" rows="18" class="w-full font-mono text-xs p-2 rounded-lg bg-surface-container border border-outline-variant/40 text-on-surface"></textarea>
+      <p id="rules-editor-message" class="text-xs break-words min-h-[1rem]" role="status"></p>
+      <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-outline-variant/20">
+        <button type="button" data-rules-editor="cancel" class="px-3 py-1.5 rounded-lg bg-surface-container-high text-on-surface text-[11px] font-bold uppercase">Close</button>
+        <button type="button" data-rules-editor="validate" class="px-3 py-1.5 rounded-lg bg-surface-container-high text-on-surface text-[11px] font-bold uppercase">Validate</button>
+        <button type="button" data-rules-editor="save" class="px-4 py-1.5 rounded-lg bg-primary text-on-primary text-[11px] font-bold uppercase">Save</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- =================================================================== -->

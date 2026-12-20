@@ -13,6 +13,17 @@ import { dspRightsFor } from "./dsp-logic";
 import { handleDspValue, setDspRights } from "./dsp-page";
 import { initTimerTab, setTimerTabActive } from "./timer-tab";
 import { initRulesTab, setRulesTabActive } from "./rules-tab";
+import {
+  BOTTOM_BAR_ECOSYSTEM_TABS,
+  BOTTOM_BAR_LABELS,
+  BOTTOM_BAR_LOCKED,
+  BOTTOM_BAR_STORAGE_KEY,
+  BOTTOM_BAR_TABS,
+  inBottomBar,
+  parseBottomBar,
+  setBottomTab,
+  type BottomBarTab
+} from "./bottom-bar";
 import { resolveApiUrl, resolveGatewayBaseUrl, setOutsideLan, setRuntimeGatewayBase } from "./config";
 import { currentRunId, openRunPage } from "./run-page";
 import { renderStatusTab, setStatusTabActive, refreshStatusTelemetry } from "./status-tab";
@@ -277,30 +288,59 @@ function generatePresetThumbnailDataUrl(
 // Ecosystem & Conditional UI State
 // ============================================================================
 let latestEcosystem: EcosystemStatus | null = null;
+let bottomBarPrefs: BottomBarTab[] = parseBottomBar(localStorage.getItem(BOTTOM_BAR_STORAGE_KEY));
+
+/** Shows each bottom-bar button that the user chose and that is in use (for the ecosystem-managed modules). */
+function applyBottomBarVisibility(): void {
+  const inUse = latestEcosystem?.inUseTabs ?? null;
+  for (const tab of BOTTOM_BAR_TABS) {
+    const navEl = document.getElementById("nav-" + tab);
+    if (!navEl) continue;
+    const managed = (BOTTOM_BAR_ECOSYSTEM_TABS as readonly string[]).includes(tab);
+    const inUseOk = !managed || inUse === null || inUse.includes(tab);
+    const show = inBottomBar(bottomBarPrefs, tab) && inUseOk;
+    navEl.classList.toggle("hidden", !show);
+    navEl.classList.toggle("flex", show);
+  }
+}
+
+/** Checkboxes in the More sheet: one per bottom-bar module. Built from constants only. */
+function renderBottomBarSettings(): void {
+  const host = document.getElementById("bottom-bar-settings");
+  if (!host) return;
+  const rows = BOTTOM_BAR_TABS.map((tab) => {
+    const locked = (BOTTOM_BAR_LOCKED as readonly string[]).includes(tab);
+    const checked = inBottomBar(bottomBarPrefs, tab) ? "checked" : "";
+    return `<label class="flex items-center justify-between gap-2 py-1 text-[12px] text-on-surface">
+        <span>${BOTTOM_BAR_LABELS[tab]}${locked ? " (always)" : ""}</span>
+        <input type="checkbox" data-bottom-tab="${tab}" ${checked} ${locked ? "disabled" : ""} class="accent-primary">
+      </label>`;
+  }).join("");
+  host.innerHTML = `<p class="font-label-sm text-[10px] uppercase text-on-surface-variant">Bottom bar</p>${rows}
+      <p class="text-[10px] text-on-surface-variant">Modules not chosen here stay under More.</p>`;
+}
+
+function initBottomBarSettings(): void {
+  const host = document.getElementById("bottom-bar-settings");
+  renderBottomBarSettings();
+  applyBottomBarVisibility();
+  host?.addEventListener("change", (event: Event) => {
+    const input = event.target as HTMLInputElement | null;
+    const tab = input?.dataset.bottomTab;
+    if (!input || !tab) return;
+    bottomBarPrefs = setBottomTab(bottomBarPrefs, tab, input.checked);
+    localStorage.setItem(BOTTOM_BAR_STORAGE_KEY, JSON.stringify(bottomBarPrefs));
+    applyBottomBarVisibility();
+    renderBottomBarSettings();
+  });
+}
 let serverModules: string[] | null = null;
 
 export function applyEcosystemVisibility(eco: EcosystemStatus): void {
   latestEcosystem = eco;
 
-  // 1. Navigation items visibility in bottom bar
-  const navTabs: FrontendTabId[] = [
-    "sound",
-    "inputs",
-    "cameras",
-    "youtube",
-    "tally",
-    "voice",
-    "radio",
-    "renderer"
-  ];
-
-  for (const t of navTabs) {
-    const navEl = document.getElementById("nav-" + t);
-    if (!navEl) continue;
-    const inUse = eco.inUseTabs.includes(t);
-    navEl.classList.toggle("hidden", !inUse);
-    navEl.classList.toggle("flex", inUse);
-  }
+  // 1. Bottom bar: the user's choice, and the ecosystem's in-use state for the managed modules
+  applyBottomBarVisibility();
 
   // 2. Fast Sound navigation button in header
   const topSoundBtn = document.getElementById("top-sound-btn");
@@ -379,7 +419,9 @@ export async function triggerEcosystemProbe(): Promise<void> {
 // ============================================================================
 function switchTab(tab: FrontendTabId, pushUrl = true): void {
   activeTab = tab;
-  const tabs: FrontendTabId[] = ["outputs", "inputs", "cameras", "youtube", "tally", "voice", "radio", "renderer", "sound", "status", "timer", "rules"];
+  // The timers and rules share one page (the "rules" tab). The old "timer" tab opens it.
+  if (tab === "timer") tab = "rules";
+  const tabs: FrontendTabId[] = ["outputs", "inputs", "cameras", "youtube", "tally", "voice", "radio", "renderer", "sound", "status", "rules"];
   for (const t of tabs) {
     const panel = document.getElementById("tab-" + t);
     const nav = document.getElementById("nav-" + t);
@@ -399,12 +441,12 @@ function switchTab(tab: FrontendTabId, pushUrl = true): void {
 
   const moreBtn = document.getElementById("nav-more");
   const moreLabel = document.getElementById("nav-more-label");
-  const isOverflowTab = tab === "radio" || tab === "inputs" || tab === "renderer" || tab === "sound" || tab === "timer" || tab === "rules";
+  const isOverflowTab = tab === "radio" || tab === "inputs" || tab === "renderer" || tab === "sound" || tab === "rules";
   if (moreBtn) {
     if (isOverflowTab) {
       moreBtn.className = "flex flex-col items-center justify-center min-w-[54px] sm:min-w-[72px] h-11 px-1 rounded-lg bg-primary text-on-primary shadow-sm transition-all active:scale-95";
       if (moreLabel) {
-        moreLabel.textContent = tab === "radio" ? "Radio" : tab === "inputs" ? "Matrix" : tab === "timer" ? "Timer" : tab === "rules" ? "Rules" : "Render";
+        moreLabel.textContent = tab === "radio" ? "Radio" : tab === "inputs" ? "Matrix" : tab === "rules" ? "Timers" : "Render";
       }
     } else {
       moreBtn.className = "flex flex-col items-center justify-center min-w-[54px] sm:min-w-[72px] h-11 px-1 rounded-lg text-on-surface-variant hover:bg-surface-container-high active:scale-95";
@@ -458,14 +500,10 @@ function switchTab(tab: FrontendTabId, pushUrl = true): void {
     if (icon) icon.textContent = "tune";
     if (title) title.textContent = "Äänimikseri";
     if (subtitle) subtitle.textContent = "Sali & Striimi Mikseri (London BLU-100)";
-  } else if (tab === "timer") {
-    if (icon) icon.textContent = "timer";
-    if (title) title.textContent = "PiTimer";
-    if (subtitle) subtitle.textContent = "Deterministic Broadcast Automation & Schedules";
   } else if (tab === "rules") {
     if (icon) icon.textContent = "rule";
-    if (title) title.textContent = "Rules";
-    if (subtitle) subtitle.textContent = "Event rules: state, pause, test and audit log";
+    if (title) title.textContent = "Timers & rules";
+    if (subtitle) subtitle.textContent = "PiTimer schedules, event rules, state and audit log";
   } else if (tab === "status") {
     if (icon) icon.textContent = "monitoring";
     if (title) title.textContent = "System Status";
@@ -479,7 +517,7 @@ function switchTab(tab: FrontendTabId, pushUrl = true): void {
   setRendererTabActive(tab === "renderer");
   setRadioTabActive(tab === "radio");
   setSoundTabActive(tab === "sound");
-  setTimerTabActive(tab === "timer");
+  setTimerTabActive(tab === "rules");
   setRulesTabActive(tab === "rules");
   setStatusTabActive(tab === "status");
   if (tab === "status") renderStatusTab(latestEcosystem, serverModules);
@@ -3140,7 +3178,7 @@ async function bootstrap(): Promise<void> {
   // If activeTab is now hidden by module toggles, switch to the first visible tab
   const activeTabPanel = document.getElementById(`tab-${activeTab}`);
   if (activeTabPanel && activeTabPanel.style.display === "none") {
-    const candidateTabs: FrontendTabId[] = ["outputs", "sound", "inputs", "cameras", "youtube", "tally", "voice", "radio", "renderer", "timer", "rules", "status"];
+    const candidateTabs: FrontendTabId[] = ["outputs", "sound", "inputs", "cameras", "youtube", "tally", "voice", "radio", "renderer", "rules", "status"];
     const firstEnabled = candidateTabs.find((t) => {
       const p = document.getElementById(`tab-${t}`);
       return p && p.style.display !== "none";
@@ -3174,6 +3212,7 @@ async function bootstrap(): Promise<void> {
   if (soundRoot) initSoundTab(soundRoot, showToast);
   const timerRoot = document.getElementById("timer-root");
   if (timerRoot) initTimerTab(timerRoot);
+  initBottomBarSettings();
   const rulesRoot = document.getElementById("rules-root");
   if (rulesRoot) initRulesTab(rulesRoot);
   void fetch("/api/v1/composites/compose1")
