@@ -1705,7 +1705,9 @@ async function playRelayPreview(box: HTMLElement, video: HTMLVideoElement, src: 
       type HlsCtor = { isSupported(): boolean; new (cfg: object): { loadSource(url: string): void; attachMedia(el: HTMLVideoElement): void; destroy(): void } };
       const Hls = (await loadHlsJs()) as HlsCtor;
       if (!Hls.isSupported() || !box.contains(video)) return;
-      const hls = new Hls({ lowLatencyMode: true });
+      // The relay is another origin: the login cookie goes only with credentialed requests, for playlist and segments.
+      video.crossOrigin = "use-credentials";
+      const hls = new Hls({ lowLatencyMode: true, xhrSetup: (xhr: XMLHttpRequest) => { xhr.withCredentials = true; } });
       hls.loadSource(src);
       hls.attachMedia(video);
       relayHlsByBox.set(box, hls);
