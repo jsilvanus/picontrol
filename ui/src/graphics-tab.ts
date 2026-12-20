@@ -159,12 +159,6 @@ export function renderGraphicsTab(): void {
   const grid = byId("gfx-buttons");
   if (grid) {
     grid.replaceChildren();
-    if (buttonIds.length === 0) {
-      const hint = document.createElement("p");
-      hint.className = "gfx-hint";
-      hint.textContent = "No graphics selected. Open Library to choose which ones show here.";
-      grid.append(hint);
-    }
     for (const id of buttonIds) {
       const t = templates.find((x) => x.id === id);
       const btn = document.createElement("button");
@@ -184,7 +178,7 @@ export function renderGraphicsTab(): void {
       ? `Waiting for next cut: ${pending.map((id) => templateName(templates.find((t) => t.id === id), id)).join(", ")}`
       : mode === "cut"
         ? "Graphics go on air with the next cut"
-        : "Graphics go on air instantly";
+        : "";
   }
   const clear = byId<HTMLButtonElement>("gfx-clear");
   if (clear) clear.disabled = false;
