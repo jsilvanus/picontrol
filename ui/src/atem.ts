@@ -1,7 +1,6 @@
 // ATEM view of the Video page: an input row that works in preview/program mode
 // (green = preview, red = program), FTB / CUT / AUTO, and DSK tie / on air.
 // Everything goes through the pimatrix ATEM API; nothing is sent until a button is pressed.
-import { resolveApiUrl } from "./config";
 
 export interface AtemState {
   connected: boolean;
@@ -73,8 +72,8 @@ async function call(method: "GET" | "POST" | "PUT", path: string, body?: unknown
       init.headers = { "Content-Type": "application/json" };
       init.body = JSON.stringify(body ?? {});
     }
-    // Through the relay base when the UI is outside the LAN: a relative path would go to the page origin without the relay login.
-    const res = await fetch(resolveApiUrl(path), init);
+    // The global fetch wrapper in main.ts maps /api paths to the relay base, so this path is correct outside the LAN.
+    const res = await fetch(path, init);
     if ((res.status === 401 || res.status === 403) && method === "GET") {
       // Refused for this login: stop polling instead of repeating the request every second.
       setAtemActive(false);
