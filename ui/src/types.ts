@@ -261,6 +261,14 @@ declare global {
     atemSelectDsk: (dsk: number) => void;
     atemToggleTie: () => Promise<void>;
     atemToggleOnAir: () => Promise<void>;
+    gfxSetMode: (mode: "cut" | "instant") => void;
+    gfxFire: (templateId: string) => void;
+    gfxClear: () => Promise<void>;
+    gfxOpenLibrary: () => void;
+    gfxCloseLibrary: () => void;
+    gfxSetRange: (range: "all" | "today" | "week" | "month") => void;
+    gfxSetDay: (value: string) => void;
+    gfxSetSearch: (value: string) => void;
     setCropDialogTab: (tab: "crop" | "composite") => void;
     compSelectInput: (value: string) => Promise<void>;
     compMoveHere: () => Promise<void>;

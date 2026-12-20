@@ -518,6 +518,46 @@
 
       </div>
 
+      <!-- Graphics (PiGraphics via pigateway): buttons for chosen graphics, on the next cut or instantly -->
+      <div id="gfx-panel" class="bg-surface-container-low rounded-xl p-space-sm shadow-sm border border-outline-variant/30 flex flex-col gap-space-xs">
+        <div class="flex items-center justify-between gap-space-xs">
+          <div class="flex items-center gap-space-xs">
+            <span class="material-symbols-outlined text-primary text-[18px]">branding_watermark</span>
+            <span class="font-label-md text-label-md text-on-surface font-bold tracking-tight">GRAPHICS</span>
+          </div>
+          <div class="flex rounded-lg overflow-hidden border border-outline-variant/40" role="group" aria-label="When graphics go on air">
+            <button type="button" id="gfx-mode-cut" class="gfx-mode px-2 h-8 font-label-sm text-[11px] uppercase font-bold" aria-pressed="true" onclick="gfxSetMode('cut')">On next cut</button>
+            <button type="button" id="gfx-mode-instant" class="gfx-mode px-2 h-8 font-label-sm text-[11px] uppercase font-bold" aria-pressed="false" onclick="gfxSetMode('instant')">Instant</button>
+          </div>
+        </div>
+        <p id="gfx-status" class="font-label-sm text-[11px] text-on-surface-variant">Graphics go on air with the next cut</p>
+        <div id="gfx-buttons" class="grid grid-cols-3 gap-1"></div>
+        <div class="grid grid-cols-2 gap-1 pt-1">
+          <button type="button" id="gfx-library-open" class="atem-btn atem-btn-text" onclick="gfxOpenLibrary()">LIBRARY</button>
+          <button type="button" id="gfx-clear" class="atem-btn atem-btn-text" onclick="gfxClear()">CLEAR ALL</button>
+        </div>
+      </div>
+
+      <!-- Graphics library: choose which graphics show as buttons -->
+      <div id="gfx-library-overlay" class="hidden fixed inset-0 z-50 items-center justify-center bg-black/40 p-4" onclick="if (event.target === this) gfxCloseLibrary()">
+        <div class="bg-surface rounded-xl shadow-xl border border-outline-variant/30 w-full max-w-lg max-h-[85vh] flex flex-col gap-space-xs p-space-sm">
+          <div class="flex items-center justify-between">
+            <span class="font-label-md text-label-md text-on-surface font-bold">Graphics library</span>
+            <button type="button" class="atem-btn atem-btn-text px-3" onclick="gfxCloseLibrary()">Close</button>
+          </div>
+          <input id="gfx-library-search" type="search" placeholder="Search name, id or tag" class="rounded-lg border border-outline-variant/40 px-2 h-9 text-sm bg-surface text-on-surface" oninput="gfxSetSearch(this.value)">
+          <div class="flex flex-wrap items-center gap-1">
+            <button type="button" id="gfx-range-all" class="gfx-chip" onclick="gfxSetRange('all')">All</button>
+            <button type="button" id="gfx-range-today" class="gfx-chip" onclick="gfxSetRange('today')">Today</button>
+            <button type="button" id="gfx-range-week" class="gfx-chip" onclick="gfxSetRange('week')">7 days</button>
+            <button type="button" id="gfx-range-month" class="gfx-chip" onclick="gfxSetRange('month')">30 days</button>
+            <input id="gfx-library-day" type="date" class="ml-auto rounded-lg border border-outline-variant/40 px-2 h-8 text-sm bg-surface text-on-surface" aria-label="Pick a day" onchange="gfxSetDay(this.value)">
+          </div>
+          <p class="font-label-sm text-[11px] text-on-surface-variant">Ticked graphics appear as buttons on the Video page. Dates are when each graphic was last changed.</p>
+          <div id="gfx-library-list" class="overflow-y-auto flex flex-col gap-1 min-h-[8rem]"></div>
+        </div>
+      </div>
+
       <!-- ATEM view (double view only): preview/program row, FTB/CUT/AUTO, DSK tie and on air -->
       <div id="atem-panel" class="bg-surface-container-low rounded-xl p-space-sm shadow-sm border border-outline-variant/30 flex flex-col gap-space-xs">
         <div class="flex items-center justify-between">

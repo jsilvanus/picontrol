@@ -116,3 +116,16 @@ button:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+
+/* Graphics panel on the Video page */
+.gfx-mode { background: #e8e1da; color: #1f1b17; }
+.gfx-mode.gfx-mode-on { background: #1f1b17; color: #fff; }
+.gfx-btn { height: 2.75rem; white-space: normal; line-height: 1.1; }
+.gfx-chip { height: 2rem; padding: 0 0.6rem; border-radius: 999px; background: #e8e1da; color: #1f1b17; font-size: 0.75rem; font-weight: 700; }
+.gfx-chip.gfx-chip-on { background: #1f1b17; color: #fff; }
+.gfx-hint { font-size: 0.8rem; opacity: 0.7; }
+.gfx-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.5rem; border-radius: 0.5rem; cursor: pointer; }
+.gfx-row:hover { background: rgba(0, 0, 0, 0.05); }
+.gfx-row-text { display: flex; flex-direction: column; min-width: 0; }
+.gfx-row-name { font-weight: 700; font-size: 0.9rem; }
+.gfx-row-meta { font-size: 0.7rem; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

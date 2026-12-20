@@ -1,5 +1,6 @@
 import "./styles.css";
 import { initAtemView, setAtemActive } from "./atem";
+import { initGraphicsTab } from "./graphics-tab";
 import { bindBackdropDismiss } from "./dialog-dismiss";
 import { initQuickOptions } from "./quick-options";
 import { initCompositeTab, setCompositeContext } from "./composite-tab";
@@ -3197,6 +3198,7 @@ async function bootstrap(): Promise<void> {
   bindThumbCaptureButton();
   document.getElementById("crop-modal-overlay")?.addEventListener("close", () => window.setCropDialogTab("crop"));
   initAtemView(showToast);
+  initGraphicsTab(showToast);
   initCompositeTab(showToast);
   initQuickOptions(showToast, refreshOutputsState);
   initVoiceTab();
