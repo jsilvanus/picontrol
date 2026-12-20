@@ -72,7 +72,14 @@ async function call(method: "GET" | "POST" | "PUT", path: string, body?: unknown
       init.headers = { "Content-Type": "application/json" };
       init.body = JSON.stringify(body ?? {});
     }
+    // The global fetch wrapper in main.ts maps /api paths to the relay base, so this path is correct outside the LAN.
     const res = await fetch(path, init);
+    if ((res.status === 401 || res.status === 403) && method === "GET") {
+      // Refused for this login: stop polling instead of repeating the request every second.
+      setAtemActive(false);
+      toast("ATEM is not available for this login");
+      return null;
+    }
     if (res.status === 503) {
       state = { connected: false, programInput: null, previewInput: null, transition: { inTransition: false, remainingFrames: 0 }, fadeToBlack: { fullyBlack: false, inTransition: false, remainingFrames: 0 }, downstreamKeyers: [] };
       renderAtem();

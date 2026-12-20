@@ -2496,11 +2496,17 @@ async function fetchInitialFromApiIfNeeded(): Promise<void> {
 }
 
 /** Re-reads outputs and effects after the backend changed them (a quick option was applied). */
+/** Set when the gateway refuses the source poll (login, rights or route): polling stops instead of repeating the error. */
+let sourcePollStopped = false;
+
 async function pollSourceStates(): Promise<void> {
-  if (document.hidden) return;
+  if (document.hidden || sourcePollStopped) return;
   try {
     const res = await fetch("/api/v1/sources?includeHidden=true");
-    if (!res.ok) return;
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403 || res.status === 404) sourcePollStopped = true;
+      return;
+    }
     const data = (await res.json()) as { items: SourceItem[] };
     let changed = false;
     for (const s of data.items) {
