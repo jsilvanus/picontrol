@@ -1,6 +1,7 @@
 // ATEM view of the Video page: an input row that works in preview/program mode
 // (green = preview, red = program), FTB / CUT / AUTO, and DSK tie / on air.
 // Everything goes through the pimatrix ATEM API; nothing is sent until a button is pressed.
+import { resolveApiUrl } from "./config";
 
 export interface AtemState {
   connected: boolean;
@@ -72,7 +73,14 @@ async function call(method: "GET" | "POST" | "PUT", path: string, body?: unknown
       init.headers = { "Content-Type": "application/json" };
       init.body = JSON.stringify(body ?? {});
     }
-    const res = await fetch(path, init);
+    // Through the relay base when the UI is outside the LAN: a relative path would go to the page origin without the relay login.
+    const res = await fetch(resolveApiUrl(path), init);
+    if ((res.status === 401 || res.status === 403) && method === "GET") {
+      // Refused for this login: stop polling instead of repeating the request every second.
+      setAtemActive(false);
+      toast("ATEM is not available for this login");
+      return null;
+    }
     if (res.status === 503) {
       state = { connected: false, programInput: null, previewInput: null, transition: { inTransition: false, remainingFrames: 0 }, fadeToBlack: { fullyBlack: false, inTransition: false, remainingFrames: 0 }, downstreamKeyers: [] };
       renderAtem();
