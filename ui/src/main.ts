@@ -2857,6 +2857,11 @@ export function promptPinModal(base: string, mandatory = true): Promise<UiSessio
 
 registerPinPromptHandler(promptPinModal);
 
+/** The one redirect URI registered for Tunnus: the root of the app. Tab paths such as /voice are not registered. */
+function tunnusRedirectUri(): string {
+  return new URL("/", window.location.origin).href;
+}
+
 export async function loginWithTunnus(): Promise<void> {
   const errorMsg = document.getElementById("auth-error-msg");
   if (errorMsg) {
@@ -2880,10 +2885,12 @@ export async function loginWithTunnus(): Promise<void> {
   const state = Math.random().toString(36).substring(2, 15);
   sessionStorage.setItem("tunnus_oidc_state", state);
   sessionStorage.setItem("tunnus_oidc_verifier", codeVerifier);
+  // The page to return to after login. The redirect URI itself is always the registered root.
+  sessionStorage.setItem("tunnus_oidc_return", window.location.pathname);
 
   const issuer = "https://kehitys.riihimaenseurakunta.fi/identity";
   const authEndpoint = `${issuer}/auth`;
-  const redirectUri = new URL(window.location.pathname, window.location.origin).href;
+  const redirectUri = tunnusRedirectUri();
   const clientId = "pigateway";
 
   const params = new URLSearchParams({
@@ -3140,11 +3147,18 @@ async function bootstrap(): Promise<void> {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             code: authCode,
-            redirectUri: new URL(window.location.pathname, window.location.origin).href,
+            redirectUri: tunnusRedirectUri(),
             codeVerifier
           })
         });
         if (!loginRes.ok) throw new Error("Tunnus login rejected");
+        // Back to the page the user started from, now with the session cookie set.
+        const returnPath = sessionStorage.getItem("tunnus_oidc_return");
+        sessionStorage.removeItem("tunnus_oidc_return");
+        if (returnPath && returnPath !== "/") {
+          window.location.replace(returnPath);
+          return;
+        }
       } catch {
         const errorMsg = document.getElementById("auth-error-msg");
         if (errorMsg) {
