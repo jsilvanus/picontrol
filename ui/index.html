@@ -699,6 +699,11 @@
       <div id="timer-root" class="space-y-space-md"></div>
     </section>
 
+    <!-- TAB 11: RULES (pigateway event rules, module "rules") -->
+    <section id="tab-rules" class="tab-panel w-full px-margin pb-6 gap-space-md pt-4 space-y-space-md">
+      <div id="rules-root" class="space-y-space-md"></div>
+    </section>
+
     <!-- TAB: STATUS – Module and service health overview -->
     <section id="tab-status" class="tab-panel w-full px-margin pb-6 gap-space-md pt-4 space-y-space-md">
       <div id="status-root" class="space-y-space-md"></div>
@@ -1451,6 +1456,13 @@
           <span class="text-[9px] text-on-surface-variant">Schedules & Runner</span>
         </button>
 
+        <!-- 9b. Event rules (pigateway /api/v1/rules, module "rules") -->
+        <button type="button" id="more-tile-rules" data-tab="rules" onclick="selectMoreTab('rules')" class="p-3 rounded-xl bg-surface-container hover:bg-primary-container hover:text-on-primary text-on-surface flex flex-col items-center justify-center gap-1.5 transition-all text-center border border-outline-variant/20 shadow-xs relative">
+          <span class="material-symbols-outlined text-[24px]">rule</span>
+          <span class="font-label-sm text-[11px] uppercase font-bold">Rules</span>
+          <span class="text-[9px] text-on-surface-variant">Event rules & audit log</span>
+        </button>
+
         <!-- 10. Multiview Screen -->
         <a href="/multiview" id="more-tile-multiview" class="p-3 rounded-xl bg-surface-container hover:bg-primary-container hover:text-on-primary text-on-surface flex flex-col items-center justify-center gap-1.5 transition-all text-center border border-outline-variant/20 shadow-xs relative">
           <span class="w-2 h-2 rounded-full bg-emerald-500 absolute top-2.5 right-2.5" id="more-badge-multiview" title="Active"></span>
@@ -1515,6 +1527,20 @@
         </button>
       </div>
     </div>
+  </dialog>
+
+  <!-- =================================================================== -->
+  <!-- RULES: DISABLE / PAUSE CONFIRMATION (form method=dialog)            -->
+  <!-- =================================================================== -->
+  <dialog id="rules-confirm-modal" class="broadcast-dialog" closedby="closerequest" aria-labelledby="rules-confirm-title">
+    <form method="dialog" class="bg-surface-container-low rounded-2xl w-full max-w-sm p-4 shadow-xl border border-outline-variant/40 space-y-3">
+      <h4 class="font-headline-sm text-[15px] font-bold text-on-surface" id="rules-confirm-title">Disable rule?</h4>
+      <p class="font-body-sm text-[12px] text-on-surface" id="rules-confirm-message"></p>
+      <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant/20">
+        <button type="submit" value="cancel" class="px-3 py-1.5 rounded-lg bg-surface-container-high text-on-surface text-[11px] font-bold uppercase">Cancel</button>
+        <button type="submit" value="confirm" id="rules-confirm-ok" class="px-4 py-1.5 rounded-lg bg-error text-on-error text-[11px] font-bold uppercase">Disable</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- =================================================================== -->

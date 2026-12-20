@@ -21,6 +21,7 @@ export const TAB_MODULE_MAP: Record<string, string[]> = {
   radio:    ["radio", "radioRelay"],
   renderer: ["piprogram"],
   timer:    ["pitimer"],
+  rules:    ["rules"],
   status:   [],
 };
 
@@ -36,6 +37,7 @@ export const MODULE_TABS: Record<string, string[]> = {
   pitally:     ["tally"],
   piprogram:   ["renderer"],
   pitimer:     ["timer"],
+  rules:       ["rules"],
   picam:       ["cameras"],
   cameras:     ["cameras"],
   pispace:     ["cameras"],

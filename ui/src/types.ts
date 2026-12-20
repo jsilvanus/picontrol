@@ -1,4 +1,4 @@
-export type FrontendTabId = "outputs" | "inputs" | "cameras" | "youtube" | "tally" | "voice" | "radio" | "renderer" | "sound" | "status" | "timer";
+export type FrontendTabId = "outputs" | "inputs" | "cameras" | "youtube" | "tally" | "voice" | "radio" | "renderer" | "sound" | "status" | "timer" | "rules";
 
 export interface EcosystemComponent {
   id: string;
