@@ -1,5 +1,5 @@
 // YouTube & Video Stream Flow tab: live stream pipeline monitoring & control.
-// Pipeline: ATEM Switcher -> Hardware Encoder (Matrox Monarch HDX) -> YouTube Live -> Closed Captions.
+// Pipeline: Hardware Encoder (Matrox Monarch HDX) -> YouTube Live -> Closed Captions. ATEM controls live on the Video page.
 // Talks to pitube (/api/v1/youtube or :3500) and pigateway (/api/v1/video-mixer and /api/v1/encoder).
 
 export interface BroadcastSummary {
@@ -331,7 +331,7 @@ function render(): void {
                   <span>${statusBadge.label}</span>
                 </span>
               </div>
-              <span class="font-label-sm text-[10px] text-on-surface-variant">ATEM &rarr; Matrox Monarch HDX &rarr; YouTube Live &rarr; Captions</span>
+              <span class="font-label-sm text-[10px] text-on-surface-variant">Matrox Monarch HDX &rarr; YouTube Live &rarr; Captions</span>
             </div>
           </div>
 
@@ -346,18 +346,15 @@ function render(): void {
         </div>
 
         <!-- 4-Step Pipeline Flow Strip -->
-        <div class="grid grid-cols-4 gap-1 pt-1 text-center font-label-sm text-[10px] font-bold">
-          <div class="p-1.5 rounded-lg ${isAtemOnline ? "bg-green-600/15 text-green-700 dark:text-green-300 border border-green-500/30" : "bg-surface-container text-on-surface-variant"}">
-            1. ATEM Switcher
-          </div>
+        <div class="grid grid-cols-3 gap-1 pt-1 text-center font-label-sm text-[10px] font-bold">
           <div class="p-1.5 rounded-lg ${isEncoderActive ? "bg-green-600/15 text-green-700 dark:text-green-300 border border-green-500/30" : "bg-surface-container text-on-surface-variant"}">
-            2. Matrox Encoder
+            1. Matrox Encoder
           </div>
           <div class="p-1.5 rounded-lg ${isLive ? "bg-red-600/15 text-red-700 dark:text-red-300 border border-red-500/30" : "bg-surface-container text-on-surface-variant"}">
-            3. YouTube Live
+            2. YouTube Live
           </div>
           <div class="p-1.5 rounded-lg ${isCaptionsActive ? "bg-primary/20 text-primary border border-primary/40" : "bg-surface-container text-on-surface-variant"}">
-            4. Closed Captions
+            3. Closed Captions
           </div>
         </div>
       </div>
@@ -369,45 +366,12 @@ function render(): void {
         </div>
       ` : ""}
 
-      <!-- STEP 1: ATEM SWITCHER STATUS CARD -->
-      <div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/40 shadow-sm space-y-2.5">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-1.5">
-            <span class="material-symbols-outlined text-[18px] text-primary">view_carousel</span>
-            <h3 class="font-headline-sm text-[14px] font-bold text-on-surface">Step 1: ATEM Switcher</h3>
-          </div>
-          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-label-sm font-bold uppercase ${isAtemOnline ? "bg-green-600 text-white" : "bg-error text-white"}">
-            ${isAtemOnline ? "ATEM Online" : "ATEM Offline"}
-          </span>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2 text-[11px] font-body-sm">
-          <div class="p-2 rounded-lg bg-surface-container border border-outline-variant/30 flex items-center justify-between">
-            <span class="text-on-surface-variant font-bold text-[10px] uppercase">Program (On Air):</span>
-            <span class="px-2 py-0.5 rounded bg-error text-on-error font-mono font-bold text-[11px]">Input ${atemPgm}</span>
-          </div>
-          <div class="p-2 rounded-lg bg-surface-container border border-outline-variant/30 flex items-center justify-between">
-            <span class="text-on-surface-variant font-bold text-[10px] uppercase">Preview (Next):</span>
-            <span class="px-2 py-0.5 rounded bg-green-600 text-white font-mono font-bold text-[11px]">Input ${atemPrv}</span>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-2 pt-1 border-t border-outline-variant/20">
-          <button type="button" id="atem-cut-btn" class="flex-1 h-9 rounded-lg bg-surface-container-high hover:bg-error hover:text-white text-on-surface font-label-sm text-[11px] font-bold uppercase transition-all shadow-sm">
-            CUT Leikkaus
-          </button>
-          <button type="button" id="atem-auto-btn" class="flex-1 h-9 rounded-lg bg-surface-container-high hover:bg-primary hover:text-white text-on-surface font-label-sm text-[11px] font-bold uppercase transition-all shadow-sm">
-            AUTO Siirtymä
-          </button>
-        </div>
-      </div>
-
       <!-- STEP 2: VIDEO ENCODER (MATROX MONARCH HDX) + PUSH-TO-SEE-VIDEO PREVIEW -->
       <div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/40 shadow-sm space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-1.5">
             <span class="material-symbols-outlined text-[18px] text-primary">videocam</span>
-            <h3 class="font-headline-sm text-[14px] font-bold text-on-surface">Step 2: Video Encoder (Matrox Monarch HDX)</h3>
+            <h3 class="font-headline-sm text-[14px] font-bold text-on-surface">Step 1: Video Encoder (Matrox Monarch HDX)</h3>
           </div>
           <div class="flex items-center gap-1.5">
             <span class="text-[10px] font-label-sm text-on-surface-variant">Auto:</span>
@@ -506,7 +470,7 @@ function render(): void {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-1.5">
             <span class="material-symbols-outlined text-[18px] text-primary">event</span>
-            <h3 class="font-headline-sm text-[14px] font-bold text-on-surface">Step 3: YouTube Live Broadcast</h3>
+            <h3 class="font-headline-sm text-[14px] font-bold text-on-surface">Step 2: YouTube Live Broadcast</h3>
           </div>
           <div class="flex items-center gap-2">
             <div class="flex items-center gap-1">
@@ -609,7 +573,7 @@ function render(): void {
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-1.5">
             <span class="material-symbols-outlined text-[18px] text-primary">closed_caption</span>
-            <h3 class="font-headline-sm text-[14px] font-bold text-on-surface">Step 4: YouTube Closed Captions Telemetry</h3>
+            <h3 class="font-headline-sm text-[14px] font-bold text-on-surface">Step 3: YouTube Closed Captions Telemetry</h3>
           </div>
           <span class="px-2 py-0.5 rounded-md text-[10px] font-label-sm font-semibold border ${isCaptionsActive ? "bg-primary/15 text-primary border-primary/30" : "bg-surface-container-highest text-on-surface-variant border-outline-variant/30"}">
             ${isCaptionsActive ? `Streaming (${captionSent} pkt)` : "Waiting"}

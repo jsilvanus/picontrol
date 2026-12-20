@@ -1,6 +1,8 @@
 // Timer tab: deterministic action runner & pre-flight scheduler (PiTimer integration).
 // Talks to pitimer directly (port 3403) or through pigateway /api/v1/timers.
 
+import { muteLeftText } from "./timer-mute";
+
 export interface WarningStage {
   offsetMinutes: number;
   notify?: {
@@ -427,7 +429,8 @@ function render(): void {
   </span>`;
 
   if (isMuted) {
-    const label = isPermanent ? "PERMANENTLY MUTED" : `MUTED UNTIL ${new Date(mutedUntil || "").toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })}`;
+    const left = isPermanent ? "" : muteLeftText(mutedUntil);
+    const label = isPermanent ? "PERMANENTLY MUTED" : `MUTED UNTIL ${new Date(mutedUntil || "").toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })}${left ? ` · ${left}` : ""}`;
     muteBadgeHtml = `<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center gap-1.5 border border-amber-500/40">
       <span class="w-2 h-2 rounded-full bg-amber-500"></span> ${label}
     </span>`;
@@ -469,7 +472,7 @@ function render(): void {
         <div class="flex flex-wrap items-center gap-2">
           ${isMuted ? `
             <button type="button" id="timer-unmute-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all">
-              <span class="material-symbols-outlined text-[16px]">notifications_active</span> Unmute All
+              <span class="material-symbols-outlined text-[16px]">notifications_active</span> Remove mute
             </button>
           ` : `
             <span class="text-xs text-on-surface-variant font-medium mr-1">Quick Mute:</span>
@@ -531,11 +534,12 @@ function render(): void {
           const isTimerMuted = !isTimerDisabled && Boolean(t.mutedUntil && new Date(t.mutedUntil).getTime() > Date.now());
           const timerMutedUntilStr = isTimerMuted && t.mutedUntil ? new Date(t.mutedUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
 
+          const timerLeft = isTimerMuted ? muteLeftText(t.mutedUntil) : "";
           let timerStatusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600">ACTIVE</span>`;
           if (isTimerDisabled) {
             timerStatusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600">DISABLED</span>`;
           } else if (isTimerMuted) {
-            timerStatusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">MUTED (${timerMutedUntilStr})</span>`;
+            timerStatusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">MUTED (${timerMutedUntilStr}${timerLeft ? `, ${timerLeft}` : ""})</span>`;
           }
 
           return `
@@ -576,7 +580,7 @@ function render(): void {
                 <div class="flex items-center justify-between text-xs pt-1 border-t border-outline-variant/20">
                   <span class="text-[10px] text-on-surface-variant font-medium">Snooze:</span>
                   ${isTimerMuted ? `
-                    <button type="button" data-single-unmute="${t.id}" class="px-2 py-0.5 rounded bg-emerald-600/15 text-emerald-600 hover:bg-emerald-600/25 text-[10px] font-bold">Unmute</button>
+                    <button type="button" data-single-unmute="${t.id}" class="px-2 py-0.5 rounded bg-emerald-600/15 text-emerald-600 hover:bg-emerald-600/25 text-[10px] font-bold">Remove mute</button>
                   ` : `
                     <div class="flex items-center gap-1">
                       <button type="button" data-single-mute="${t.id}" data-dur="1h" class="px-1.5 py-0.5 rounded bg-surface-container hover:bg-surface-container-high text-[10px] font-medium text-on-surface">1h</button>
