@@ -135,13 +135,3 @@ button:focus-visible {
 #cam-control-feed img {
   object-fit: contain;
 }
-
-/* Graphics buttons: red = live on air, green = queued for the next cut. */
-.gfx-btn.gfx-live {
-  background-color: #dc2626;
-  color: #ffffff;
-}
-.gfx-btn.gfx-queued {
-  background-color: #16a34a;
-  color: #ffffff;
-}
