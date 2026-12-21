@@ -246,7 +246,8 @@ declare global {
     toggleMatrixLock: () => Promise<void>;
     routeMatrixCrosspoint: (input: number, output: number) => Promise<void>;
     tapCameraCard: (camId: "cam1" | "cam2") => void;
-    toggleCameraStream: (camId: "cam1" | "cam2") => Promise<void>;
+    toggleCameraRtmp: (camId: "cam1" | "cam2") => Promise<void>;
+    toggleCameraReceive: (camId: "cam1" | "cam2") => void;
     toggleSavePresetMode: () => void;
     setPresetViewMode: (mode: "name" | "number" | "thumb") => void;
     renderCameraPresets: () => void;
