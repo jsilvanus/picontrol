@@ -220,6 +220,7 @@ declare global {
     openAuxModal: (outputNum: 1 | 2) => void;
     closeAuxModal: () => void;
     openAuthModal: () => void;
+    logoutNow: () => Promise<void>;
     closeAuthModal: () => void;
     submitAuthPassword: () => Promise<void>;
     clearAuthPassword: () => void;
