@@ -25,7 +25,7 @@ import {
   setBottomTab,
   type BottomBarTab
 } from "./bottom-bar";
-import { resolveApiUrl, resolveGatewayBaseUrl, setOutsideLan, setRuntimeGatewayBase } from "./config";
+import { isOutsideLan, resolveApiUrl, resolveGatewayBaseUrl, setOutsideLan, setRuntimeGatewayBase } from "./config";
 import { currentRunId, openRunPage } from "./run-page";
 import { renderStatusTab, setStatusTabActive, refreshStatusTelemetry } from "./status-tab";
 import { applyModuleVisibility, fetchServerModules, chooseUiBackend, ensureUiSession, installCredentialedFetch, registerPinPromptHandler, type UiSessionInfo } from "./ui-access";
@@ -1758,7 +1758,9 @@ function renderCameraFeedViewport(camId: "cam1" | "cam2", idx: 1 | 2): void {
   // otherwise render the "Not Connected" picture!
   // Through the internet relay the MediaMTX iframe (LAN address, WebRTC over UDP) cannot be reached, so the relay
   // serves the same path as HLS through the Tunnus login and a video element plays it.
-  const relayName = relayMode && isReceiving && previewUrl ? previewPathName(previewUrl) : null;
+  // Outside the LAN the page may be on its own origin (not the relay base): the same HLS path works there too,
+  // because the login cookie belongs to that origin. The LAN iframe is unreachable from outside.
+  const relayName = (relayMode || isOutsideLan()) && isReceiving && previewUrl ? previewPathName(previewUrl) : null;
   const desiredKey = relayName ? `relay:${relayName}` : isReceiving && previewUrl ? `iframe:${previewUrl}` : `offline:${camId}`;
   if (feedBox.getAttribute("data-render-key") === desiredKey) {
     return;
