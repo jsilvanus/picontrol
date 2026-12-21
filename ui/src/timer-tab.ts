@@ -150,6 +150,15 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+function unwrapList<T>(data: unknown, key: string): T[] {
+  if (Array.isArray(data)) return data as T[];
+  if (data && typeof data === "object") {
+    const inner = (data as Record<string, unknown>)[key];
+    if (Array.isArray(inner)) return inner as T[];
+  }
+  return [];
+}
+
 async function refreshTimerData(): Promise<void> {
   try {
     const [statusData, timersData, runsData] = await Promise.all([
@@ -159,8 +168,9 @@ async function refreshTimerData(): Promise<void> {
     ]);
 
     systemStatus = statusData;
-    timers = Array.isArray(timersData) ? timersData : [];
-    recentRuns = Array.isArray(runsData) ? runsData : [];
+    // pitimer and pigateway wrap lists: { timers: [...] } and { runs: [...] }. Accept a bare array too.
+    timers = unwrapList<TimerDefinition>(timersData, "timers");
+    recentRuns = unwrapList<TimerRunRecord>(runsData, "runs");
     errorMessage = null;
   } catch (err: unknown) {
     errorMessage = err instanceof Error ? err.message : String(err);
