@@ -1,0 +1,217 @@
+// Venue map dialog (Rules tab). Shows the PiSpace top-down plan with the cameras' view cones and the
+// tracked people, and lets the operator draw detection areas (lectern, speakers, candle lighter).
+// Areas are saved to PiSpace; rules refer to them by id. Reads go to /spaceapi (nginx proxy to pispace
+// :3203). Saving needs the PiSpace edit key, typed in the dialog and not stored.
+import { escapeHtml } from "./dsp-logic";
+
+const SPACE = "/spaceapi";
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+interface Pt { x: number; y: number }
+interface Area { id: string; name: string; polygon: Pt[]; purpose?: string; color?: string }
+interface Frame { minX: number; minY: number; scale: number }
+
+let areas: Area[] = [];
+let draft: Pt[] = [];
+let frame: Frame | null = null;
+let statusText = "";
+
+function dialog(): HTMLDialogElement | null {
+  return document.getElementById("venue-map-modal") as HTMLDialogElement | null;
+}
+
+function stage(): HTMLElement | null {
+  return document.getElementById("venue-map-stage");
+}
+
+export function initVenueMap(): void {
+  const open = document.getElementById("venue-map-open");
+  open?.addEventListener("click", () => void openVenueMap());
+  dialog()?.addEventListener("click", onDialogClick);
+}
+
+async function openVenueMap(): Promise<void> {
+  const d = dialog();
+  if (!d) return;
+  if (!d.open) d.showModal();
+  draft = [];
+  statusText = "";
+  await Promise.all([loadMap(), loadAreas()]);
+  renderSide();
+}
+
+async function loadMap(): Promise<void> {
+  const el = stage();
+  if (!el) return;
+  el.textContent = "Loading the venue map…";
+  try {
+    const res = await fetch(`${SPACE}/api/v1/venue/topdown.svg?scale=30`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+    const svg = doc.documentElement;
+    if (svg.nodeName !== "svg") throw new Error("not an SVG");
+    frame = {
+      minX: Number(svg.getAttribute("data-min-x")),
+      minY: Number(svg.getAttribute("data-min-y")),
+      scale: Number(svg.getAttribute("data-scale")),
+    };
+    el.innerHTML = "";
+    el.appendChild(document.importNode(svg, true));
+    const root = el.querySelector("svg") as SVGSVGElement | null;
+    root?.addEventListener("click", onMapClick);
+    root?.setAttribute("style", "width:100%;height:auto;cursor:crosshair");
+    drawDraft();
+  } catch (err) {
+    el.textContent = `Could not load the venue map from PiSpace: ${(err as Error).message}`;
+    frame = null;
+  }
+}
+
+async function loadAreas(): Promise<void> {
+  try {
+    const res = await fetch(`${SPACE}/api/v1/venue/detection-areas`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = (await res.json()) as { areas?: Area[] };
+    areas = body.areas ?? [];
+  } catch (err) {
+    statusText = `Could not read the areas: ${(err as Error).message}`;
+  }
+}
+
+/** Plan coordinates of a click on the SVG (the SVG's pixel size equals its viewBox). */
+function clickToVenue(svg: SVGSVGElement, ev: MouseEvent): Pt | null {
+  if (!frame || frame.scale <= 0) return null;
+  const rect = svg.getBoundingClientRect();
+  const vb = svg.viewBox.baseVal;
+  const px = (ev.clientX - rect.left) * (vb.width / rect.width);
+  const py = (ev.clientY - rect.top) * (vb.height / rect.height);
+  return {
+    x: Math.round((frame.minX + py / frame.scale) * 100) / 100,
+    y: Math.round((frame.minY + px / frame.scale) * 100) / 100,
+  };
+}
+
+function venueToPx(p: Pt): { x: number; y: number } {
+  const f = frame ?? { minX: 0, minY: 0, scale: 1 };
+  return { x: (p.y - f.minY) * f.scale, y: (p.x - f.minX) * f.scale };
+}
+
+function onMapClick(ev: MouseEvent): void {
+  const svg = ev.currentTarget as SVGSVGElement;
+  const p = clickToVenue(svg, ev);
+  if (!p) return;
+  draft = [...draft, p];
+  drawDraft();
+  renderSide();
+}
+
+function drawDraft(): void {
+  const svg = stage()?.querySelector("svg");
+  if (!svg) return;
+  svg.querySelector("#vm-draft")?.remove();
+  if (draft.length === 0) return;
+  const g = document.createElementNS(SVG_NS, "g");
+  g.setAttribute("id", "vm-draft");
+  const pts = draft.map((p) => venueToPx(p)).map((p) => `${p.x},${p.y}`).join(" ");
+  const poly = document.createElementNS(SVG_NS, "polyline");
+  poly.setAttribute("points", draft.length > 2 ? `${pts} ${venueToPx(draft[0]!).x},${venueToPx(draft[0]!).y}` : pts);
+  poly.setAttribute("fill", "rgba(124,58,237,0.2)");
+  poly.setAttribute("stroke", "#7c3aed");
+  poly.setAttribute("stroke-width", "2");
+  g.appendChild(poly);
+  for (const p of draft) {
+    const q = venueToPx(p);
+    const c = document.createElementNS(SVG_NS, "circle");
+    c.setAttribute("cx", String(q.x));
+    c.setAttribute("cy", String(q.y));
+    c.setAttribute("r", "4");
+    c.setAttribute("fill", "#7c3aed");
+    g.appendChild(c);
+  }
+  svg.appendChild(g);
+}
+
+function slug(name: string): string {
+  const s = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return s || `area_${areas.length + 1}`;
+}
+
+function renderSide(): void {
+  const list = document.getElementById("vm-area-list");
+  if (list) {
+    list.innerHTML = areas.length === 0
+      ? `<li class="text-on-surface-variant">No areas yet.</li>`
+      : areas.map((a, i) => `<li class="flex items-center justify-between gap-2 py-1 border-b border-outline-variant/20">
+          <span><strong>${escapeHtml(a.name)}</strong> <span class="text-on-surface-variant">${escapeHtml(a.id)}${a.purpose ? ` · ${escapeHtml(a.purpose)}` : ""} · ${a.polygon.length} pts</span></span>
+          <button type="button" data-vm-action="delete" data-index="${i}" class="px-2 rounded hover:bg-rose-500/10 text-rose-700">Delete</button>
+        </li>`).join("");
+  }
+  const info = document.getElementById("vm-draft-info");
+  if (info) info.textContent = draft.length ? `Drawing: ${draft.length} point(s). Finish needs at least 3.` : "Click the map to add corners.";
+  const status = document.getElementById("vm-status");
+  if (status) status.textContent = statusText;
+}
+
+function onDialogClick(ev: Event): void {
+  const btn = (ev.target as HTMLElement).closest<HTMLElement>("[data-vm-action]");
+  if (!btn) return;
+  const action = btn.dataset.vmAction;
+  if (action === "undo") {
+    draft = draft.slice(0, -1);
+    drawDraft();
+  } else if (action === "cancel") {
+    draft = [];
+    drawDraft();
+  } else if (action === "finish") {
+    finishDraft();
+  } else if (action === "delete") {
+    areas = areas.filter((_, i) => i !== Number(btn.dataset.index));
+  } else if (action === "save") {
+    void saveAreas();
+    return;
+  }
+  renderSide();
+}
+
+function finishDraft(): void {
+  const name = (document.getElementById("vm-name") as HTMLInputElement | null)?.value.trim() ?? "";
+  const purpose = (document.getElementById("vm-purpose") as HTMLInputElement | null)?.value.trim() ?? "";
+  if (draft.length < 3) {
+    statusText = "An area needs at least 3 corners.";
+    return;
+  }
+  if (!name) {
+    statusText = "Give the area a name first.";
+    return;
+  }
+  let id = slug(name);
+  while (areas.some((a) => a.id === id)) id = `${id}_2`;
+  areas = [...areas, { id, name, polygon: draft, ...(purpose ? { purpose } : {}) }];
+  draft = [];
+  statusText = `Added "${name}". Save to keep it.`;
+  drawDraft();
+}
+
+async function saveAreas(): Promise<void> {
+  const key = (document.getElementById("vm-key") as HTMLInputElement | null)?.value.trim() ?? "";
+  if (!key) {
+    statusText = "Type the PiSpace edit key to save.";
+    renderSide();
+    return;
+  }
+  try {
+    const res = await fetch(`${SPACE}/api/v1/venue/detection-areas`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ areas }),
+    });
+    const body = (await res.json().catch(() => ({}))) as { error?: string; count?: number };
+    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+    statusText = `Saved ${body.count ?? areas.length} area(s).`;
+    await loadMap();
+  } catch (err) {
+    statusText = `Save failed: ${(err as Error).message}`;
+  }
+  renderSide();
+}
