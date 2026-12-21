@@ -485,7 +485,7 @@ function switchTab(tab: FrontendTabId, pushUrl = true): void {
     if (subtitle) subtitle.textContent = "Web Radio Relay Transmission";
   } else if (tab === "renderer") {
     if (icon) icon.textContent = "layers";
-    if (title) title.textContent = "PiPGM Renderer";
+    if (title) title.textContent = "Content";
     if (subtitle) subtitle.textContent = "piprogram feeds, playlists and library";
   } else if (tab === "sound") {
     if (icon) icon.textContent = "tune";
@@ -493,7 +493,7 @@ function switchTab(tab: FrontendTabId, pushUrl = true): void {
     if (subtitle) subtitle.textContent = "Sali & Striimi Mikseri (London BLU-100)";
   } else if (tab === "rules") {
     if (icon) icon.textContent = "rule";
-    if (title) title.textContent = "Timers & rules";
+    if (title) title.textContent = "Events";
     if (subtitle) subtitle.textContent = "PiTimer schedules, event rules, tally lights and audit log";
   } else if (tab === "status") {
     if (icon) icon.textContent = "monitoring";
