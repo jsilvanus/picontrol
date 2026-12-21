@@ -1140,6 +1140,142 @@ function renderCropModal(): void {
   }
 }
 
+// ----------------------------------------------------------------------------
+// Camera control dialog: hold a camera card to open it. Shows that camera's
+// live view wide (fit width), PTZ movement, zoom and presets.
+// ----------------------------------------------------------------------------
+const CAM_HOLD_MS = 450;
+let camDialogCamId: "cam1" | "cam2" | null = null;
+
+function openCamControlDialog(camId: "cam1" | "cam2"): void {
+  const dialog = document.getElementById("cam-control-dialog") as HTMLDialogElement | null;
+  if (!dialog || typeof dialog.showModal !== "function") return;
+  camDialogCamId = camId;
+  renderCamControlDialog();
+  if (!dialog.open) dialog.showModal();
+}
+
+function closeCamControlDialog(): void {
+  const dialog = document.getElementById("cam-control-dialog") as HTMLDialogElement | null;
+  if (dialog?.open) dialog.close();
+}
+
+/** Stops the dialog's live feed and forgets the camera when the dialog closes (also on Escape or back). */
+function cleanupCamControlDialog(): void {
+  const feedBox = document.getElementById("cam-control-feed");
+  if (feedBox) {
+    stopRelayPreview(feedBox);
+    feedBox.innerHTML = "";
+    feedBox.removeAttribute("data-render-key");
+  }
+  camDialogCamId = null;
+}
+
+function renderCamControlDialog(): void {
+  const camId = camDialogCamId;
+  if (!camId) return;
+  const title = document.getElementById("cam-control-title");
+  if (title) title.textContent = `${getCameraDisplayName(camId).toUpperCase()} controls`;
+
+  const feedBox = document.getElementById("cam-control-feed");
+  if (feedBox) renderFeedIntoBox(feedBox, camId);
+
+  const grid = document.getElementById("cam-control-presets");
+  if (grid) {
+    grid.replaceChildren(
+      ...parseVisiblePresets().map((presetId) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.camPreset = String(presetId);
+        btn.className =
+          "rounded-lg bg-surface-container-highest hover:bg-primary hover:text-on-primary text-on-surface px-1 py-2 text-[11px] font-semibold truncate active:scale-95 transition-all";
+        const num = document.createElement("span");
+        num.className = "block font-label-sm text-[9px] opacity-70";
+        num.textContent = `${camId.replace("cam", "")}/${presetId}`;
+        btn.append(num, document.createTextNode(getPresetName(camId, presetId)));
+        return btn;
+      })
+    );
+  }
+}
+
+async function recallCamPreset(camId: "cam1" | "cam2", presetId: number): Promise<void> {
+  try {
+    const res = await fetch(`/api/v1/cameras/${camId}/presets/${presetId}/recall`, { method: "POST" });
+    if (res.ok) {
+      showToast(`Recalled ${camId.toUpperCase()} Preset ${presetId}`);
+      await refreshCamera(camId);
+    } else {
+      showToast("Failed to recall preset");
+    }
+  } catch {
+    showToast("Failed to recall preset");
+  }
+}
+
+function bindCamControlDialog(): void {
+  const dialog = document.getElementById("cam-control-dialog") as HTMLDialogElement | null;
+  if (!dialog) return;
+  bindDialogBackdropDismiss("cam-control-dialog");
+  dialog.addEventListener("close", cleanupCamControlDialog);
+  document.getElementById("cam-control-close")?.addEventListener("click", closeCamControlDialog);
+
+  dialog.querySelectorAll<HTMLElement>("[data-cam-move]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (camDialogCamId) void sendPTZMove(btn.dataset.camMove!, camDialogCamId);
+    });
+  });
+  dialog.querySelectorAll<HTMLElement>("[data-cam-zoom]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (camDialogCamId) void sendPTZZoom(btn.dataset.camZoom as "in" | "out", camDialogCamId);
+    });
+  });
+  document.getElementById("cam-control-presets")?.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-cam-preset]");
+    if (btn && camDialogCamId) void recallCamPreset(camDialogCamId, Number(btn.dataset.camPreset));
+  });
+}
+
+/** Long-press (450 ms) on a camera card opens the control dialog; the click that follows the release is swallowed. */
+function bindCameraCardHoldToOpen(): void {
+  (["cam1", "cam2"] as const).forEach((camId) => {
+    const card = document.getElementById(camId === "cam1" ? "cam-card-1" : "cam-card-2");
+    if (!card) return;
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    let holdFired = false;
+    const cancel = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    };
+    card.addEventListener("pointerdown", (e) => {
+      if ((e.target as HTMLElement).closest("button")) return;
+      cancel();
+      holdFired = false;
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        holdFired = true;
+        openCamControlDialog(camId);
+      }, CAM_HOLD_MS);
+    });
+    card.addEventListener("pointerup", cancel);
+    card.addEventListener("pointerleave", cancel);
+    card.addEventListener("pointercancel", cancel);
+    card.addEventListener(
+      "click",
+      (e) => {
+        if (holdFired) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          holdFired = false;
+        }
+      },
+      true
+    );
+  });
+}
+
 function bindLongPressForCropInside(container: HTMLElement): void {
   const buttons = container.querySelectorAll<HTMLElement>("[data-crop-source]");
   buttons.forEach((btn) => {
@@ -1748,7 +1884,11 @@ async function playRelayPreview(box: HTMLElement, video: HTMLVideoElement, src: 
 function renderCameraFeedViewport(camId: "cam1" | "cam2", idx: 1 | 2): void {
   const feedBox = document.getElementById(`cam-feed-box-${idx}`);
   if (!feedBox) return;
+  renderFeedIntoBox(feedBox, camId);
+}
 
+/** Renders the camera's live preview (or "Not Connected") into the given box. Used by the cards and the control dialog. */
+function renderFeedIntoBox(feedBox: HTMLElement, camId: "cam1" | "cam2"): void {
   const cam = camerasMap.get(camId);
   const src = sourcesMap.get(camId);
   const isReceiving = cam?.streaming === true;
@@ -2272,8 +2412,8 @@ async function handlePresetTap(camId: "cam1" | "cam2", presetId: number): Promis
   }
 }
 
-async function sendPTZMove(direction: string): Promise<void> {
-  const camId = selectedCameraId;
+async function sendPTZMove(direction: string, targetCamId: "cam1" | "cam2" = selectedCameraId): Promise<void> {
+  const camId = targetCamId;
   const tiltSpeed = Math.min(23, ptzSpeed);
   try {
     const res = await fetch(`/api/v1/cameras/${camId}/move`, {
@@ -2291,8 +2431,8 @@ async function sendPTZMove(direction: string): Promise<void> {
   }
 }
 
-async function sendPTZZoom(action: "in" | "out" | "stop"): Promise<void> {
-  const camId = selectedCameraId;
+async function sendPTZZoom(action: "in" | "out" | "stop", targetCamId: "cam1" | "cam2" = selectedCameraId): Promise<void> {
+  const camId = targetCamId;
   try {
     const res = await fetch(`/api/v1/cameras/${camId}/zoom`, {
       method: "POST",
@@ -3236,6 +3376,8 @@ async function bootstrap(): Promise<void> {
   bindDialogBackdropDismiss("crop-modal-overlay");
   bindDialogBackdropDismiss("comp-settings-modal");
   bindOutputHeadersLongPressForCrop();
+  bindCameraCardHoldToOpen();
+  bindCamControlDialog();
   bindCropInteractiveDrag();
   bindThumbCaptureButton();
   document.getElementById("crop-modal-overlay")?.addEventListener("close", () => window.setCropDialogTab("crop"));
