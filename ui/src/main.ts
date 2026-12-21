@@ -360,7 +360,6 @@ export function applyEcosystemVisibility(eco: EcosystemStatus): void {
     sound: "pisound",
     radio: "radioRelay",
     youtube: "pitube",
-    tally: "pitally",
     inputs: "pimatrix",
     cameras: "cameras",
     voice: "pivoice",
@@ -413,9 +412,9 @@ export async function triggerEcosystemProbe(): Promise<void> {
 // ============================================================================
 function switchTab(tab: FrontendTabId, pushUrl = true): void {
   activeTab = tab;
-  // The timers and rules share one page (the "rules" tab). The old "timer" tab opens it.
-  if (tab === "timer") tab = "rules";
-  const tabs: FrontendTabId[] = ["outputs", "inputs", "cameras", "youtube", "tally", "voice", "radio", "renderer", "sound", "status", "rules"];
+  // The timers, rules and tally lights share one page (the "rules" tab). The old "timer" and "tally" tabs open it.
+  if (tab === "timer" || tab === "tally") tab = "rules";
+  const tabs: FrontendTabId[] = ["outputs", "inputs", "cameras", "youtube", "voice", "radio", "renderer", "sound", "status", "rules"];
   for (const t of tabs) {
     const panel = document.getElementById("tab-" + t);
     const nav = document.getElementById("nav-" + t);
@@ -474,10 +473,6 @@ function switchTab(tab: FrontendTabId, pushUrl = true): void {
     if (icon) icon.textContent = "smart_display";
     if (title) title.textContent = "YouTube Live";
     if (subtitle) subtitle.textContent = "pitube Broadcast & Confidence Monitor";
-  } else if (tab === "tally") {
-    if (icon) icon.textContent = "highlight";
-    if (title) title.textContent = "Tally Lights";
-    if (subtitle) subtitle.textContent = "Tally-Ma Wireless & PTZ Cues";
   } else if (tab === "voice") {
     if (icon) icon.textContent = "record_voice_over";
     if (title) title.textContent = "Voice";
@@ -497,7 +492,7 @@ function switchTab(tab: FrontendTabId, pushUrl = true): void {
   } else if (tab === "rules") {
     if (icon) icon.textContent = "rule";
     if (title) title.textContent = "Timers & rules";
-    if (subtitle) subtitle.textContent = "PiTimer schedules, event rules, state and audit log";
+    if (subtitle) subtitle.textContent = "PiTimer schedules, event rules, tally lights and audit log";
   } else if (tab === "status") {
     if (icon) icon.textContent = "monitoring";
     if (title) title.textContent = "System Status";
@@ -506,7 +501,7 @@ function switchTab(tab: FrontendTabId, pushUrl = true): void {
 
   updateAtemPolling();
   setYoutubeTabActive(tab === "youtube");
-  setTallyTabActive(tab === "tally");
+  setTallyTabActive(tab === "rules");
   setVoiceTabActive(tab === "voice");
   setRendererTabActive(tab === "renderer");
   setRadioTabActive(tab === "radio");
@@ -3192,7 +3187,7 @@ async function bootstrap(): Promise<void> {
   // If activeTab is now hidden by module toggles, switch to the first visible tab
   const activeTabPanel = document.getElementById(`tab-${activeTab}`);
   if (activeTabPanel && activeTabPanel.style.display === "none") {
-    const candidateTabs: FrontendTabId[] = ["outputs", "sound", "inputs", "cameras", "youtube", "tally", "voice", "radio", "renderer", "rules", "status"];
+    const candidateTabs: FrontendTabId[] = ["outputs", "sound", "inputs", "cameras", "youtube", "voice", "radio", "renderer", "rules", "status"];
     const firstEnabled = candidateTabs.find((t) => {
       const p = document.getElementById(`tab-${t}`);
       return p && p.style.display !== "none";

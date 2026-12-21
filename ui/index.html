@@ -723,20 +723,19 @@
       <div id="youtube-root" class="space-y-space-md"></div>
     </section>
 
-    <!-- TAB 8: TALLY (pitally) -->
-    <section id="tab-tally" class="tab-panel w-full px-margin pb-6 gap-space-md pt-4 space-y-space-md">
-      <div id="tally-root" class="space-y-space-md"></div>
-    </section>
-
     <!-- TAB 9: RADIO (web-radio-relay) -->
     <section id="tab-radio" class="tab-panel w-full px-margin pb-6 gap-space-md pt-4 space-y-space-md">
       <div id="radio-root" class="space-y-space-md"></div>
     </section>
 
-    <!-- TAB 10: TIMERS & RULES. One page: PiTimer schedules (timer-root), then pigateway event rules (rules-root, module "rules") -->
+    <!-- TAB 10: TIMERS & RULES. One page: PiTimer schedules (timer-root), pigateway event rules (rules-root, module "rules"), then tally lights (tally-section, module "pitally") -->
     <section id="tab-rules" class="tab-panel w-full px-margin pb-6 gap-space-md pt-4 space-y-space-md">
       <div id="timer-root" class="space-y-space-md"></div>
       <div id="rules-root" class="space-y-space-md"></div>
+      <div id="tally-section" class="space-y-space-md">
+        <h3 class="font-headline-sm text-[15px] font-bold text-on-surface">Tally lights</h3>
+        <div id="tally-root" class="space-y-space-md"></div>
+      </div>
     </section>
 
     <!-- TAB: STATUS – Module and service health overview -->
@@ -1240,10 +1239,6 @@
         <span class="material-symbols-outlined text-[20px]">smart_display</span>
         <span class="font-label-sm text-[10px] uppercase tracking-wider">Stream</span>
       </a>
-      <a href="#tally" id="nav-tally" data-tab="tally" onclick="switchTab('tally'); return false;" class="flex flex-col items-center justify-center min-w-[52px] sm:min-w-[64px] h-11 px-1 rounded-lg transition-all">
-        <span class="material-symbols-outlined text-[20px]">highlight</span>
-        <span class="font-label-sm text-[10px] uppercase tracking-wider">Tally</span>
-      </a>
       <a href="#voice" id="nav-voice" data-tab="voice" onclick="switchTab('voice'); return false;" class="flex flex-col items-center justify-center min-w-[52px] sm:min-w-[64px] h-11 px-1 rounded-lg transition-all">
         <span class="material-symbols-outlined text-[20px]">record_voice_over</span>
         <span class="font-label-sm text-[10px] uppercase tracking-wider">Voice</span>
@@ -1444,13 +1439,6 @@
           <span class="text-[9px] text-on-surface-variant">Stream & Monitor</span>
         </button>
 
-        <!-- 4. Tally Lights (PiTally) -->
-        <button type="button" id="more-tile-tally" data-tab="tally" onclick="selectMoreTab('tally')" class="p-3 rounded-xl bg-surface-container hover:bg-primary-container hover:text-on-primary text-on-surface flex flex-col items-center justify-center gap-1.5 transition-all text-center border border-outline-variant/20 shadow-xs relative">
-          <span class="w-2 h-2 rounded-full bg-slate-400 absolute top-2.5 right-2.5" id="more-badge-tally" title="Standby"></span>
-          <span class="material-symbols-outlined text-[24px]">highlight</span>
-          <span class="font-label-sm text-[11px] uppercase font-bold">Tally-Ma</span>
-          <span class="text-[9px] text-on-surface-variant">Wireless Cues</span>
-        </button>
 
         <!-- 5. Matrix Inputs (PiMatrix / AMX) -->
         <button type="button" id="more-tile-inputs" data-tab="inputs" onclick="selectMoreTab('inputs')" class="p-3 rounded-xl bg-surface-container hover:bg-primary-container hover:text-on-primary text-on-surface flex flex-col items-center justify-center gap-1.5 transition-all text-center border border-outline-variant/20 shadow-xs relative">
