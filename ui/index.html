@@ -826,11 +826,11 @@
     #venue-map-modal .vm-card { height: 100%; display: flex; flex-direction: column; box-sizing: border-box; }
     #venue-map-modal .vm-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
     #venue-map-modal .vm-form { overflow: auto; min-height: 0; }
-    #venue-map-stage { min-height: 0; height: 52vh; overflow: auto; }
+    #venue-map-stage { min-height: 0; max-height: 52vh; overflow: auto; }
     #venue-map-stage svg { display: block; width: 100%; height: auto; }
     @media (min-width: 900px) {
       #venue-map-modal .vm-body { grid-template-columns: minmax(0, 1fr) 300px; }
-      #venue-map-stage { height: auto; }
+      #venue-map-stage { max-height: none; height: 100%; }
     }
   </style>
   <dialog id="venue-map-modal" class="broadcast-dialog" closedby="closerequest" aria-labelledby="venue-map-title">
