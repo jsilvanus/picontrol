@@ -132,7 +132,8 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      // Fastify rejects an empty body sent with a JSON content type, so only set it when there is a body.
+      ...(options?.body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(options?.headers || {})
     }
   });
