@@ -1977,7 +1977,7 @@ function renderCameraPresets(): void {
         const isSelected = slotId === activeSlot;
         const name = getPresetName(camId, slotId);
         const thumbUrl = getPresetThumbnail(camId, slotId);
-        const numLabel = `P-${String(slotId).padStart(2, "0")}`;
+        const numLabel = `camera: ${camId.replace("cam", "")}/${slotId}`;
 
         if (presetDisplayMode === "thumb") {
           const borderCls = isSelected
