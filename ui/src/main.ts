@@ -435,12 +435,13 @@ function switchTab(tab: FrontendTabId, pushUrl = true): void {
 
   const moreBtn = document.getElementById("nav-more");
   const moreLabel = document.getElementById("nav-more-label");
-  const isOverflowTab = tab === "radio" || tab === "inputs" || tab === "renderer" || tab === "sound" || tab === "rules";
+  // A tab that is not on the bottom bar is reached through More, and More shows that tab's name.
+  const isOverflowTab = (BOTTOM_BAR_TABS as readonly string[]).includes(tab) && !inBottomBar(bottomBarPrefs, tab as BottomBarTab);
   if (moreBtn) {
     if (isOverflowTab) {
       moreBtn.className = "flex flex-col items-center justify-center min-w-[54px] sm:min-w-[72px] h-11 px-1 rounded-lg bg-primary text-on-primary shadow-sm transition-all active:scale-95";
       if (moreLabel) {
-        moreLabel.textContent = tab === "radio" ? "Radio" : tab === "inputs" ? "Matrix" : tab === "rules" ? "Timers" : "Render";
+        moreLabel.textContent = BOTTOM_BAR_LABELS[tab as BottomBarTab];
       }
     } else {
       moreBtn.className = "flex flex-col items-center justify-center min-w-[54px] sm:min-w-[72px] h-11 px-1 rounded-lg text-on-surface-variant hover:bg-surface-container-high active:scale-95";
