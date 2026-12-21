@@ -176,7 +176,14 @@ async function refreshTimerData(): Promise<void> {
   } catch (err: unknown) {
     errorMessage = err instanceof Error ? err.message : String(err);
   }
+  // Polling used to rebuild the whole panel every 5 s, which reset scroll and dropped focus in an open editor.
+  // Re-render only when the data changed, and never while the editor is open (it renders when it closes).
+  if (isEditorOpen || renderSignature() === lastRenderSignature) return;
   render();
+}
+
+function renderSignature(): string {
+  return JSON.stringify([systemStatus, timers, recentRuns, errorMessage, successMessage, isRunsDrawerOpen, selectedRunId]);
 }
 
 async function setMute(duration?: "8h" | "24h" | "1w" | "permanent"): Promise<void> {
@@ -432,8 +439,11 @@ function lastRunText(timerId: string): string {
   return `Last run: ${last.status}${failed}, ${last.phase}, ${when}`;
 }
 
+let lastRenderSignature = "";
+
 function render(): void {
   if (!containerEl) return;
+  lastRenderSignature = renderSignature();
 
   const isMuted = systemStatus?.mute.muted ?? false;
   const mutedUntil = systemStatus?.mute.mutedUntil;
