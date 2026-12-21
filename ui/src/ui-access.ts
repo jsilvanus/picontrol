@@ -16,7 +16,7 @@ export const TAB_MODULE_MAP: Record<string, string[]> = {
   sound:    ["pisound"],
   cameras:  ["picam", "cameras", "pispace"],
   youtube:  ["pitube"],
-  tally:    ["pitally"],
+  tally:    ["pitally"],  // no tab of its own: shown as a section of the timers & rules page
   voice:    ["pivoice"],
   radio:    ["radio", "radioRelay"],
   renderer: ["piprogram"],
@@ -97,6 +97,10 @@ export function applyModuleVisibility(serverModules?: string[] | null, isOutside
       }
     });
   }
+
+  // Tally lights is a section of the timers & rules page, so it follows its own module.
+  const tallySection = document.getElementById("tally-section");
+  if (tallySection) tallySection.style.display = effective.has("pitally") ? "" : "none";
 
   // Multiview is strictly hidden when accessing over internet (outside LAN) or when pimatrix is disabled
   const showMultiview = !isOutsideLan && (effective.has("pimatrix") || effective.has("outputs"));
