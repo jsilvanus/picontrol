@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   groupSteps, comingUp, pollIntervalMs, armSecondsLeft, formatCountdown, moveEntry, removeAt, addUnique, draftFromPipeline,
-  parsePlaylistDocument, describeLoadReport, filterLibrary, useAtMatchesDay, adviceFor, toDocument
+  parsePlaylistDocument, describeLoadReport, filterLibrary, useAtMatchesDay, adviceFor, toDocument,
+  ASPECT_CHOICES, frameRatio
 } from "../ui/src/pipgm/logic.ts";
 import { createPipgmClient, createPoller, PipgmError } from "../ui/src/pipgm/api.ts";
 
@@ -324,4 +325,14 @@ test("client records and removes used-on days of a library item", async () => {
   assert.deepEqual(JSON.parse(calls[0].init.body), { date: "2026-11-08" });
   assert.equal(calls[1].url, "/api/v1/pipgm/items/h-1/used-on/2026-11-08");
   assert.equal(calls[1].init.method, "DELETE");
+});
+
+test("picture shape choices cover 16:9, 9:16 and the projectors' 10:16", () => {
+  assert.deepEqual(ASPECT_CHOICES.map((c) => c.value), ["16:9", "9:16", "10:16"]);
+});
+
+test("frame ratio follows the real size, falling back to orientation", () => {
+  assert.equal(frameRatio({ resolution: { width: 1200, height: 1920 }, orientation: "portrait" }), "1200 / 1920");
+  assert.equal(frameRatio({ resolution: undefined, orientation: "portrait" }), "9 / 16");
+  assert.equal(frameRatio({ resolution: undefined, orientation: "landscape" }), "16 / 9");
 });

@@ -5,7 +5,7 @@
 import { isOutsideLan, resolveApiUrl } from "./config";
 import { createPipgmClient, createPoller, PipgmError } from "./pipgm/api";
 import {
-  activeRowIndex, adviceFor, armSecondsLeft, comingUp, describeLoadReport, draftFromPipeline,
+  ASPECT_CHOICES, activeRowIndex, adviceFor, armSecondsLeft, comingUp, frameRatio, describeLoadReport, draftFromPipeline,
   formatCountdown, groupSteps, moveEntry, parsePlaylistDocument, pollIntervalMs, removeAt, sameIds, addUnique, toDocument,
   type StepGroup
 } from "./pipgm/logic";
@@ -14,7 +14,7 @@ import {
   canRemoveFromActive, composeHymnNumber, formatStamp, hymnalPrefixOf, originLabel, previewOf, recordingFilename, recordingSupport, titleFromFilename, toggleType, typeLabel, type DatePreset
 } from "./pipgm/library";
 import {
-  FEED_IDS, type ActiveFolder, type FeedId, type LibraryItem, type LibraryPage, type Pipeline, type PlaylistSummary, type PublishState,
+  FEED_IDS, type ActiveFolder, type Aspect, type FeedId, type LibraryItem, type LibraryPage, type Pipeline, type PlaylistSummary, type PublishState,
   type StepsResponse, type LoadReport
 } from "./pipgm/types";
 
@@ -256,7 +256,7 @@ function stepLine(p: Pipeline): string {
 }
 
 function frameImg(p: Pipeline, cls: string, width: number): string {
-  const ratio = p.orientation === "portrait" ? "9 / 16" : "16 / 9";
+  const ratio = frameRatio(p);
   const has = p.slideFeed?.hasSlide ?? !!p.activeItemId;
   if (!has) {
     return `<div class="${cls} bg-black text-white/50 flex items-center justify-center font-label-sm text-[11px]" style="aspect-ratio:${ratio}">${p.fadeToBlack ? "Black" : "No picture"}</div>`;
@@ -464,9 +464,14 @@ function renderFocus(id: FeedId): string {
       ? `Sound armed ${formatCountdown(left)} <button type="button" data-action="disarm" data-feed="${id}" class="underline">Disarm</button>`
       : `Sound off <button type="button" data-action="arm" data-feed="${id}" class="underline">Arm 15 min</button>`}
       ${p.audioTrack ? `<button type="button" data-action="audio-stop" data-feed="${id}" class="underline">Stop track</button>` : ""}</div>`;
+  const output = `<div class="flex items-center gap-2 flex-wrap font-label-sm text-[11px] text-on-surface-variant">
+    <label for="output-${id}" class="font-bold uppercase">Picture shape</label>
+    <select id="output-${id}" data-output="${id}" class="${INPUT} h-9" aria-describedby="output-note-${id}">${ASPECT_CHOICES.map((c) => `<option value="${c.value}" ${(p.aspect ?? "9:16") === c.value ? "selected" : ""}>${esc(c.label)}</option>`).join("")}</select>
+    <span id="output-note-${id}">Changing the shape re-renders the picture at the new size. Check the projector input afterwards.</span>
+  </div>`;
   const pinned = portrait
-    ? `<div class="flex gap-3 items-start"><div class="flex-1 flex flex-col gap-2 min-w-0">${info}</div><div class="w-28 shrink-0">${frameImg(p, "w-full rounded-md", 360)}</div></div>${controls}`
-    : `${frameImg(p, "w-full rounded-lg", 960)}${info}${controls}`;
+    ? `<div class="flex gap-3 items-start"><div class="flex-1 flex flex-col gap-2 min-w-0">${info}${output}</div><div class="w-28 shrink-0">${frameImg(p, "w-full rounded-md", 360)}</div></div>${controls}`
+    : `${frameImg(p, "w-full rounded-lg", 960)}${info}${output}${controls}`;
   return `<div class="flex flex-col gap-3">
     <div class="flex items-center gap-2">
       <button type="button" data-action="view" data-view="operate" class="h-9 px-2 rounded-md bg-surface-container-highest flex items-center font-label-sm"><span class="material-symbols-outlined text-[18px]">arrow_back</span>Feeds</button>
@@ -1144,6 +1149,13 @@ function saveSound(): void {
 
 function onChange(event: Event): void {
   const t = event.target as HTMLElement;
+  if (t instanceof HTMLSelectElement && t.dataset.output !== undefined) {
+    const id = t.dataset.output as FeedId;
+    const aspect = t.value as Aspect;
+    if (!ASPECT_CHOICES.some((c) => c.value === aspect)) return;
+    void act(() => client.setAspect(id, aspect), (p) => { applyPipeline(p); notice = `${FEED_LABEL[id]} is now ${aspect}.`; setTimeout(() => { notice = ""; render(); }, 4000); });
+    return;
+  }
   if (t instanceof HTMLInputElement && t.dataset.import !== undefined) {
     const file = t.files?.[0];
     const id = view.name === "feed" ? view.id : undefined;

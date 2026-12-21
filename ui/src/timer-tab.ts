@@ -132,7 +132,8 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      // Fastify rejects an empty body sent with a JSON content type, so only set it when there is a body.
+      ...(options?.body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(options?.headers || {})
     }
   });
@@ -150,6 +151,15 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+function unwrapList<T>(data: unknown, key: string): T[] {
+  if (Array.isArray(data)) return data as T[];
+  if (data && typeof data === "object") {
+    const inner = (data as Record<string, unknown>)[key];
+    if (Array.isArray(inner)) return inner as T[];
+  }
+  return [];
+}
+
 async function refreshTimerData(): Promise<void> {
   try {
     const [statusData, timersData, runsData] = await Promise.all([
@@ -159,13 +169,21 @@ async function refreshTimerData(): Promise<void> {
     ]);
 
     systemStatus = statusData;
-    timers = Array.isArray(timersData) ? timersData : [];
-    recentRuns = Array.isArray(runsData) ? runsData : [];
+    // pitimer and pigateway wrap lists: { timers: [...] } and { runs: [...] }. Accept a bare array too.
+    timers = unwrapList<TimerDefinition>(timersData, "timers");
+    recentRuns = unwrapList<TimerRunRecord>(runsData, "runs");
     errorMessage = null;
   } catch (err: unknown) {
     errorMessage = err instanceof Error ? err.message : String(err);
   }
+  // Polling used to rebuild the whole panel every 5 s, which reset scroll and dropped focus in an open editor.
+  // Re-render only when the data changed, and never while the editor is open (it renders when it closes).
+  if (isEditorOpen || renderSignature() === lastRenderSignature) return;
   render();
+}
+
+function renderSignature(): string {
+  return JSON.stringify([systemStatus, timers, recentRuns, errorMessage, successMessage, isRunsDrawerOpen, selectedRunId]);
 }
 
 async function setMute(duration?: "8h" | "24h" | "1w" | "permanent"): Promise<void> {
@@ -421,8 +439,11 @@ function lastRunText(timerId: string): string {
   return `Last run: ${last.status}${failed}, ${last.phase}, ${when}`;
 }
 
+let lastRenderSignature = "";
+
 function render(): void {
   if (!containerEl) return;
+  lastRenderSignature = renderSignature();
 
   const isMuted = systemStatus?.mute.muted ?? false;
   const mutedUntil = systemStatus?.mute.mutedUntil;
