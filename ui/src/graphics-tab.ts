@@ -22,6 +22,9 @@ let mode: GraphicsMode = readMode();
 let buttonIds: string[] = readButtons();
 let templates: GraphicTemplate[] = [];
 let pending: string[] = [];
+/** Template ids currently on air in the overlay (the ones going into the ATEM). */
+let liveIds: string[] = [];
+const LIVE_POLL_MS = 2000;
 let pendingBaseline: { program: number | null; transitionDone: boolean } | null = null;
 let lastMixer: MixerSnapshot | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -86,6 +89,26 @@ async function api<T>(method: "GET" | "POST", path: string, body?: unknown): Pro
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+/** Reads which templates are on air, so the buttons can show red for live. Quiet on failure. */
+async function refreshLive(): Promise<void> {
+  try {
+    const data = await api<ActiveGraphicLike[] | { items?: ActiveGraphicLike[] }>("GET", "/api/v1/graphics/active");
+    const items = Array.isArray(data) ? data : (data?.items ?? []);
+    const ids = items.map((g) => g.templateId ?? g.id).filter((x): x is string => typeof x === "string" && x.length > 0);
+    if (ids.join("|") !== liveIds.join("|")) {
+      liveIds = ids;
+      renderGraphicsTab();
+    }
+  } catch {
+    /* PiGraphics unreachable: keep the last known state */
+  }
+}
+
+interface ActiveGraphicLike {
+  templateId?: string;
+  id?: string;
+}
+
 async function loadTemplates(): Promise<void> {
   try {
     const data = await api<GraphicTemplate[] | { items?: GraphicTemplate[] }>("GET", "/api/v1/graphics/templates");
@@ -98,9 +121,9 @@ async function loadTemplates(): Promise<void> {
 }
 
 function showNow(templateId: string): void {
-  api("POST", "/api/v1/graphics/active/show", { templateId }).catch((error: unknown) =>
-    toast(error instanceof Error ? error.message : "Graphic failed")
-  );
+  api("POST", "/api/v1/graphics/active/show", { templateId })
+    .then(() => void refreshLive())
+    .catch((error: unknown) => toast(error instanceof Error ? error.message : "Graphic failed"));
 }
 
 function fireGraphic(templateId: string): void {
@@ -123,6 +146,7 @@ function flushPending(): void {
   stopMixerWatch();
   for (const id of ids) showNow(id);
   renderGraphicsTab();
+  void refreshLive();
   if (ids.length) toast(`On air at cut: ${ids.length} graphic${ids.length > 1 ? "s" : ""}`);
 }
 
@@ -164,9 +188,13 @@ export function renderGraphicsTab(): void {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "atem-btn atem-btn-text gfx-btn";
-      if (pending.includes(id)) btn.classList.add("atem-pulse");
+      // Red: live on air. Green: queued for the next cut.
+      const isLive = liveIds.includes(id);
+      const isQueued = !isLive && pending.includes(id);
+      if (isLive) btn.classList.add("gfx-live");
+      else if (isQueued) btn.classList.add("gfx-queued");
       btn.textContent = templateName(t, id);
-      btn.title = `${id}${pending.includes(id) ? " (waiting for cut)" : ""}`;
+      btn.title = `${id}${isLive ? " (live)" : isQueued ? " (waiting for cut)" : ""}`;
       btn.addEventListener("click", () => fireGraphic(id));
       grid.append(btn);
     }
@@ -285,6 +313,9 @@ async function loadActiveGraphics(): Promise<void> {
 
 export function initGraphicsTab(showToast: (message: string) => void): void {
   toast = showToast;
+  setInterval(() => {
+    if (!document.hidden) void refreshLive();
+  }, LIVE_POLL_MS);
   window.gfxOpenAtem = () => {
     const overlay = byId("gfx-atem-overlay");
     overlay?.classList.remove("hidden");
@@ -312,6 +343,7 @@ export function initGraphicsTab(showToast: (message: string) => void): void {
     stopMixerWatch();
     try {
       await api("POST", "/api/v1/graphics/active/clear");
+      liveIds = [];
       toast("Graphics cleared");
     } catch (error) {
       toast(error instanceof Error ? error.message : "Clear failed");
