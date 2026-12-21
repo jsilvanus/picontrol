@@ -150,6 +150,31 @@ export interface UiSessionInfo {
   };
 }
 
+/**
+ * The gateway answers { role, user: { sub, name, email, ... }, rights }, with no user for a PIN session.
+ * The header needs a flat session: auth, sub and name at the top, so a Tunnus login shows its name.
+ */
+export function normalizeUiSession(raw: unknown): UiSessionInfo {
+  const data = (raw ?? {}) as {
+    role?: string;
+    auth?: UiSessionInfo["auth"];
+    sub?: string;
+    name?: string;
+    rights?: string[];
+    user?: { sub?: string; name?: string; email?: string };
+  };
+  if (data.user) {
+    return {
+      role: data.role ?? "lan",
+      auth: "tunnus",
+      sub: data.user.sub,
+      name: data.user.name || data.user.email || data.user.sub,
+      rights: data.rights,
+    };
+  }
+  return { role: data.role ?? "lan", auth: data.auth ?? "pin", sub: data.sub, name: data.name, rights: data.rights };
+}
+
 export type PinPromptFn = (base: string, mandatory: boolean) => Promise<UiSessionInfo | null>;
 
 let pinPromptHandler: PinPromptFn | null = null;
@@ -166,7 +191,7 @@ export async function ensureUiSession(base: string): Promise<UiSessionInfo | nul
   const check = async (): Promise<UiSessionInfo | null> => {
     try {
       const res = await fetch(`${base}/ui/api/session`, { credentials: "include" });
-      return res.ok ? ((await res.json()) as UiSessionInfo) : null;
+      return res.ok ? normalizeUiSession(await res.json()) : null;
     } catch {
       return null;
     }

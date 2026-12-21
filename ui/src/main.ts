@@ -2737,6 +2737,7 @@ window.closeCropModal = closeCropModal;
 window.applySourceCropPreset = applySourceCropPreset;
 window.moveSourceCrop = moveSourceCrop;
 window.openAuthModal = openAuthModal;
+window.logoutNow = logoutNow;
 window.closeAuthModal = closeAuthModal;
 window.submitAuthPassword = submitAuthPassword;
 window.clearAuthPassword = clearAuthPassword;
@@ -2782,12 +2783,9 @@ function updateAuthHeaderBadge(): void {
   const isWhitelisted = window.__PIMATRIX_INITIAL__?.isWhitelisted;
 
   if (uiPinSession) {
-    if (currentSessionInfo?.auth === "tunnus" && currentSessionInfo?.name) {
-      authLabel.textContent = currentSessionInfo.name.toUpperCase();
-    } else {
-      authLabel.textContent = "UNLOCKED · LOCK";
-    }
-    authIcon.textContent = "lock_open";
+    // Signed in: the name (Tunnus) or PIN. A click opens the log-out dialog.
+    authLabel.textContent = currentSessionInfo?.auth === "tunnus" && currentSessionInfo?.name ? currentSessionInfo.name : "PIN";
+    authIcon.textContent = "account_circle";
     authIcon.classList.remove("text-error", "text-emerald-400");
     authIcon.classList.add("text-primary");
   } else if (isWhitelisted) {
@@ -2926,10 +2924,42 @@ export async function lockNow(): Promise<boolean> {
   return true;
 }
 
+/** The header button: signed in opens the log-out dialog; signed out opens the login dialog. */
 export function openAuthModal(): void {
-  void lockNow().then((locked) => {
-    if (!locked) openLegacyAuthModal();
-  });
+  if (uiPinSession) {
+    openLogoutDialog();
+    return;
+  }
+  if (activeUiBase) {
+    void promptPinModal(activeUiBase, false);
+    return;
+  }
+  openLegacyAuthModal();
+}
+
+function openLogoutDialog(): void {
+  const dialog = document.getElementById("logout-modal-overlay") as HTMLDialogElement | null;
+  if (!dialog) return;
+  const who = document.getElementById("logout-who");
+  if (who) who.textContent = currentSessionInfo?.name ? `Signed in as ${currentSessionInfo.name}.` : "Signed in with the PIN.";
+  dialog.showModal();
+}
+
+/** Ends the gateway session, then asks for a login again. */
+export async function logoutNow(): Promise<void> {
+  (document.getElementById("logout-modal-overlay") as HTMLDialogElement | null)?.close();
+  if (activeUiBase) {
+    try {
+      await fetch(`${activeUiBase}/ui/api/logout`, { method: "POST", credentials: "include" });
+    } catch {
+      // The session cookie expires on its own if the request fails.
+    }
+  }
+  localStorage.removeItem("pimatrix_auth_token");
+  uiPinSession = false;
+  currentSessionInfo = null;
+  updateAuthHeaderBadge();
+  void promptPinModal(activeUiBase ?? "", true);
 }
 
 function openLegacyAuthModal(): void {
