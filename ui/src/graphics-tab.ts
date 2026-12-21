@@ -11,6 +11,23 @@ export interface GraphicTemplate {
   createdAt?: string;
   updatedAt?: string;
   fields?: TemplateField[];
+  width?: number;
+  height?: number;
+  background?: string;
+  layers?: TemplateLayer[];
+}
+
+/** The parts of a PiGraphics layer the layout editor changes. Other fields are kept as they are. */
+export interface TemplateLayer {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  binding?: string;
+  style?: Record<string, string | number>;
+  [extra: string]: unknown;
 }
 
 /** One value a template takes at show time. `key` matches a layer binding in PiGraphics. */
@@ -322,6 +339,14 @@ export function renderLibrary(): void {
       event.preventDefault();
       void duplicateTemplate(t.id);
     });
+    const layout = document.createElement("button");
+    layout.type = "button";
+    layout.className = "atem-btn atem-btn-text gfx-row-action";
+    layout.textContent = "Layout";
+    layout.addEventListener("click", (event) => {
+      event.preventDefault();
+      void openLayoutEditor(t.id);
+    });
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "atem-btn atem-btn-text gfx-row-action";
@@ -330,7 +355,7 @@ export function renderLibrary(): void {
       event.preventDefault();
       void removeTemplate(t.id);
     });
-    actions.append(copy, remove);
+    actions.append(copy, layout, remove);
     label.append(actions);
     list.append(label);
   }
@@ -622,6 +647,147 @@ async function saveToLibrary(template: GraphicTemplate, replaceId?: string): Pro
       return;
     }
     toast(error instanceof Error ? error.message : "Save failed");
+  }
+}
+
+// ---- Layout editor: position, size, font size, alignment and centring of each field box ----
+
+async function openLayoutEditor(templateId: string): Promise<void> {
+  let template: GraphicTemplate;
+  try {
+    template = await api<GraphicTemplate>("GET", `/api/v1/graphics/templates/${encodeURIComponent(templateId)}`);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "Could not open the template");
+    return;
+  }
+  if (!fillOverlay) fillOverlay = buildFillOverlay();
+  const card = document.getElementById("gfx-fill-card") as HTMLElement;
+  card.replaceChildren();
+  const title = document.createElement("span");
+  title.className = "font-label-md text-label-md text-on-surface font-bold";
+  title.textContent = `Layout: ${templateName(template, templateId)}`;
+  card.append(title);
+
+  const layers = (template.layers ?? []).filter((l) => l.type === "text" && l.binding);
+  if (layers.length === 0) {
+    const none = document.createElement("p");
+    none.className = "gfx-hint";
+    none.textContent = "This template has no fill-in text boxes to place.";
+    card.append(none);
+  }
+  const frame = { width: template.width ?? 1920, height: template.height ?? 1080 };
+  for (const layer of layers) {
+    const box = document.createElement("fieldset");
+    box.className = "flex flex-col gap-1 border border-outline-variant/30 rounded-lg p-2";
+    box.dataset.layer = layer.id;
+    const legend = document.createElement("legend");
+    legend.className = "text-sm font-bold";
+    legend.textContent = layer.binding ?? layer.id;
+    box.append(legend);
+    const style = layer.style ?? {};
+    const grid = document.createElement("div");
+    grid.className = "grid grid-cols-4 gap-2 text-xs";
+    const num = (name: string, value: number, min: number, max: number) => {
+      const label = document.createElement("label");
+      label.className = "flex flex-col";
+      label.textContent = name;
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = String(min);
+      input.max = String(max);
+      input.step = "1";
+      input.value = String(Math.round(value));
+      input.dataset.field = name;
+      input.className = "rounded border border-outline-variant/40 px-1 h-8 bg-surface text-on-surface";
+      label.append(input);
+      grid.append(label);
+    };
+    num("x", layer.x, 0, frame.width);
+    num("y", layer.y, 0, frame.height);
+    num("width", layer.width ?? frame.width - layer.x, 1, frame.width);
+    num("height", layer.height ?? 100, 1, frame.height);
+    num("font size", parseFloat(String(style["font-size"] ?? "48")) || 48, 8, 1000);
+    const alignLabel = document.createElement("label");
+    alignLabel.className = "flex flex-col";
+    alignLabel.textContent = "align";
+    const align = document.createElement("select");
+    align.dataset.field = "align";
+    align.className = "rounded border border-outline-variant/40 px-1 h-8 bg-surface text-on-surface";
+    for (const a of ["left", "center", "right"]) {
+      const opt = document.createElement("option");
+      opt.value = a;
+      opt.textContent = a;
+      if (String(style["text-align"] ?? "left") === a) opt.selected = true;
+      align.append(opt);
+    }
+    alignLabel.append(align);
+    grid.append(alignLabel);
+    const centreLabel = document.createElement("label");
+    centreLabel.className = "flex items-center gap-1";
+    const centre = document.createElement("input");
+    centre.type = "checkbox";
+    centre.dataset.field = "centre";
+    centre.checked = style.display === "flex" && style["align-items"] === "center";
+    centreLabel.append(centre, "centre vertically");
+    grid.append(centreLabel);
+    box.append(grid);
+    card.append(box);
+  }
+
+  const status = document.createElement("p");
+  status.className = "gfx-hint";
+  card.append(status);
+  const actions = document.createElement("div");
+  actions.className = "flex gap-2 justify-end";
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "atem-btn atem-btn-text px-3";
+  save.textContent = "Save layout";
+  save.disabled = layers.length === 0;
+  save.addEventListener("click", () => void saveLayout(template, status));
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "atem-btn atem-btn-text px-3";
+  close.textContent = "Close";
+  close.addEventListener("click", closeFillIn);
+  actions.append(save, close);
+  card.append(actions);
+  fillOverlay.classList.remove("hidden");
+  fillOverlay.classList.add("flex");
+}
+
+async function saveLayout(template: GraphicTemplate, status: HTMLElement): Promise<void> {
+  const card = document.getElementById("gfx-fill-card") as HTMLElement;
+  const edited = new Map<string, Record<string, string>>();
+  for (const box of Array.from(card.querySelectorAll<HTMLElement>("[data-layer]"))) {
+    const values: Record<string, string> = {};
+    for (const el of Array.from(box.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-field]"))) {
+      values[el.dataset.field ?? ""] = el.type === "checkbox" ? String((el as HTMLInputElement).checked) : el.value;
+    }
+    edited.set(box.dataset.layer ?? "", values);
+  }
+  const layers = (template.layers ?? []).map((layer) => {
+    const v = edited.get(layer.id);
+    if (!v) return layer;
+    const style: Record<string, string | number> = { ...(layer.style ?? {}) };
+    style["font-size"] = `${Number(v["font size"])}px`;
+    style["text-align"] = v.align ?? "left";
+    if (v.centre === "true") {
+      style.display = "flex";
+      style["align-items"] = "center";
+    } else {
+      delete style.display;
+      delete style["align-items"];
+    }
+    return { ...layer, x: Number(v.x), y: Number(v.y), width: Number(v.width), height: Number(v.height), style };
+  });
+  try {
+    await api("POST", "/api/v1/graphics/templates", { ...template, layers });
+    toast("Layout saved");
+    status.textContent = "Saved. Open a fill-in to see the new layout.";
+    await loadTemplates();
+  } catch (error) {
+    status.textContent = error instanceof Error ? error.message : "Save failed";
   }
 }
 
