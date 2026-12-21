@@ -230,72 +230,8 @@ export function renderLibrary(): void {
   }
 }
 
-interface ActiveGraphic {
-  instanceId?: string;
-  templateId?: string;
-  id?: string;
-  name?: string;
-}
-
-/** Lists the graphics that are on air in the overlay (the ones going into the ATEM), and the queue waiting for a cut. */
-async function loadActiveGraphics(): Promise<void> {
-  const list = byId("gfx-atem-list");
-  const queue = byId("gfx-atem-queue");
-  if (!list) return;
-  if (queue) {
-    queue.textContent = pending.length
-      ? `Waiting for next cut: ${pending.map((id) => templateName(templates.find((t) => t.id === id), id)).join(", ")}`
-      : "Nothing is waiting for a cut.";
-  }
-  const hint = (text: string) => {
-    const p = document.createElement("p");
-    p.className = "gfx-hint";
-    p.textContent = text;
-    return p;
-  };
-  list.replaceChildren(hint("Loading…"));
-  try {
-    const data = await api<ActiveGraphic[] | { items?: ActiveGraphic[] }>("GET", "/api/v1/graphics/active");
-    const items = Array.isArray(data) ? data : (data?.items ?? []);
-    list.replaceChildren();
-    if (items.length === 0) {
-      list.append(hint("No graphics are on air."));
-      return;
-    }
-    for (const g of items) {
-      const templateId = g.templateId ?? g.id ?? "";
-      const row = document.createElement("div");
-      row.className = "gfx-row";
-      const text = document.createElement("span");
-      text.className = "gfx-row-text";
-      const name = document.createElement("span");
-      name.className = "gfx-row-name";
-      name.textContent = g.name?.trim() || templateName(templates.find((t) => t.id === templateId), templateId || "Graphic");
-      const meta = document.createElement("span");
-      meta.className = "gfx-row-meta";
-      meta.textContent = [templateId, g.instanceId].filter(Boolean).join(" · ");
-      text.append(name, meta);
-      row.append(text);
-      list.append(row);
-    }
-  } catch (error) {
-    list.replaceChildren(hint(error instanceof Error ? error.message : "Could not load graphics"));
-  }
-}
-
 export function initGraphicsTab(showToast: (message: string) => void): void {
   toast = showToast;
-  window.gfxOpenAtem = () => {
-    const overlay = byId("gfx-atem-overlay");
-    overlay?.classList.remove("hidden");
-    overlay?.classList.add("flex");
-    void loadActiveGraphics();
-  };
-  window.gfxCloseAtem = () => {
-    const overlay = byId("gfx-atem-overlay");
-    overlay?.classList.add("hidden");
-    overlay?.classList.remove("flex");
-  };
   window.gfxSetMode = (next) => {
     mode = next;
     try {

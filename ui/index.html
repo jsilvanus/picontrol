@@ -526,9 +526,6 @@
           <div class="flex items-center gap-space-xs">
             <span class="material-symbols-outlined text-primary text-[18px]">branding_watermark</span>
             <span class="font-label-md text-label-md text-on-surface font-bold tracking-tight">GRAPHICS</span>
-            <button type="button" id="gfx-atem-open" class="w-7 h-7 rounded-lg bg-surface-container-highest text-on-surface flex items-center justify-center active:scale-95 transition-all" aria-label="Show graphics going to ATEM" title="Graphics going to ATEM" onclick="gfxOpenAtem()">
-              <span class="material-symbols-outlined text-[16px]">tv</span>
-            </button>
           </div>
           <div class="flex rounded-lg overflow-hidden border border-outline-variant/40" role="group" aria-label="When graphics go on air">
             <button type="button" id="gfx-mode-cut" class="gfx-mode px-2 h-8 font-label-sm text-[11px] uppercase font-bold" aria-pressed="true" onclick="gfxSetMode('cut')">On next cut</button>
@@ -540,18 +537,6 @@
         <div class="grid grid-cols-2 gap-1 pt-1">
           <button type="button" id="gfx-library-open" class="atem-btn atem-btn-text" onclick="gfxOpenLibrary()">LIBRARY</button>
           <button type="button" id="gfx-clear" class="atem-btn atem-btn-text" onclick="gfxClear()">CLEAR ALL</button>
-        </div>
-      </div>
-
-      <!-- Graphics going into the ATEM: read-only list of active graphics and the queue -->
-      <div id="gfx-atem-overlay" class="hidden fixed inset-0 z-50 items-center justify-center bg-black/40 p-4" onclick="if (event.target === this) gfxCloseAtem()">
-        <div class="bg-surface rounded-xl shadow-xl border border-outline-variant/30 w-full max-w-md max-h-[85vh] flex flex-col gap-space-xs p-space-sm">
-          <div class="flex items-center justify-between">
-            <span class="font-label-md text-label-md text-on-surface font-bold">Graphics going to ATEM</span>
-            <button type="button" class="atem-btn atem-btn-text px-3" onclick="gfxCloseAtem()">Close</button>
-          </div>
-          <p id="gfx-atem-queue" class="font-label-sm text-[11px] text-on-surface-variant"></p>
-          <div id="gfx-atem-list" class="overflow-y-auto flex flex-col gap-1 min-h-[6rem]"></div>
         </div>
       </div>
 
