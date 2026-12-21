@@ -3212,7 +3212,8 @@ async function bootstrap(): Promise<void> {
   currentSessionInfo = session;
   // A session counts even on the same-origin LAN page (empty base); the "local" placeholder does not.
   uiPinSession = Boolean(session && session.role !== "local");
-  const isOutsideLan = Boolean(relayBase && uiBase === relayBase && session?.role !== "lan") || session?.role === "relay" || new URLSearchParams(window.location.search).has("relay");
+  // A Tunnus admin on the relay has role lan, so the listener decides too: "relay" means outside the LAN.
+  const isOutsideLan = Boolean(relayBase && uiBase === relayBase && session?.role !== "lan") || session?.role === "relay" || session?.listener === "relay" || new URLSearchParams(window.location.search).has("relay");
   setOutsideLan(isOutsideLan);
   serverModules = await fetchServerModules(uiBase);
   applyModuleVisibility(serverModules, isOutsideLan);

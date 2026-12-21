@@ -140,6 +140,8 @@ export function installCredentialedFetch(base: string): void {
 
 export interface UiSessionInfo {
   role: string;
+  /** Which gateway listener answered: "relay" means the page is outside the LAN, even for an admin (role lan). */
+  listener?: string;
   auth?: "pin" | "tunnus" | "trusted";
   sub?: string;
   name?: string;
@@ -157,6 +159,7 @@ export interface UiSessionInfo {
 export function normalizeUiSession(raw: unknown): UiSessionInfo {
   const data = (raw ?? {}) as {
     role?: string;
+    listener?: string;
     auth?: UiSessionInfo["auth"];
     sub?: string;
     name?: string;
@@ -166,13 +169,14 @@ export function normalizeUiSession(raw: unknown): UiSessionInfo {
   if (data.user) {
     return {
       role: data.role ?? "lan",
+      listener: data.listener,
       auth: "tunnus",
       sub: data.user.sub,
       name: data.user.name || data.user.email || data.user.sub,
       rights: data.rights,
     };
   }
-  return { role: data.role ?? "lan", auth: data.auth ?? "pin", sub: data.sub, name: data.name, rights: data.rights };
+  return { role: data.role ?? "lan", listener: data.listener, auth: data.auth ?? "pin", sub: data.sub, name: data.name, rights: data.rights };
 }
 
 export type PinPromptFn = (base: string, mandatory: boolean) => Promise<UiSessionInfo | null>;
