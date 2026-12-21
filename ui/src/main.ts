@@ -493,7 +493,7 @@ function switchTab(tab: FrontendTabId, pushUrl = true): void {
     if (subtitle) subtitle.textContent = "Sali & Striimi Mikseri (London BLU-100)";
   } else if (tab === "rules") {
     if (icon) icon.textContent = "rule";
-    if (title) title.textContent = "Timers & rules";
+    if (title) title.textContent = "Events";
     if (subtitle) subtitle.textContent = "PiTimer schedules, event rules, tally lights and audit log";
   } else if (tab === "status") {
     if (icon) icon.textContent = "monitoring";
