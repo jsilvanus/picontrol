@@ -14,15 +14,21 @@
 
 import {
   errorMessage,
+  feedbackModeOptions,
+  feedbackSetBody,
   formatZones,
   gateModeFor,
+  isFeedbackGuardState,
   isGateDisabled,
   isGateOn,
   isGateState,
   isHardOff,
   isWriteProposal,
+  needsArmingConfirm,
   nextConfirmStep,
   requiredCount,
+  type FeedbackGuardMode,
+  type FeedbackGuardState,
   type GateLayer,
   type GateState,
   type WriteProposal
@@ -93,6 +99,8 @@ let soundTabActive = false;
 
 // Write gate state (soft layer + hard layer as reported by pisound); null = not loaded / unavailable
 const gateStates: Record<GateLayer, GateState | null> = { dsp: null, agc: null };
+// PA feedback guard state (pigateway proxies pisound); null = not loaded
+let feedbackGuard: FeedbackGuardState | null = null;
 // Proposal waiting for confirmation in the confirm dialog
 let pendingProposal: WriteProposal | null = null;
 let pendingDone = 0;
@@ -298,6 +306,8 @@ async function fetchGateState(): Promise<void> {
   ]);
   gateStates.dsp = dsp.ok && isGateState(dsp.body) ? dsp.body : null;
   gateStates.agc = agc.ok && isGateState(agc.body) ? agc.body : null;
+  const fb = await apiCall<FeedbackGuardState>("GET", "/api/v1/feedback-guard");
+  feedbackGuard = fb.ok && isFeedbackGuardState(fb.body) ? fb.body : null;
   renderGatePanel();
 }
 
@@ -332,6 +342,7 @@ function renderGatePanel(): void {
         ${renderGateRow("agc", "AGC", "Pois", "Ohitus")}
         <p class="text-[10px] text-on-surface-variant pl-1">Ohitus: AGC säätää fadereita ilman vahvistusta</p>
       </div>
+      ${renderFeedbackGuard()}
     </div>
   `;
 
@@ -342,6 +353,58 @@ function renderGatePanel(): void {
       void setGate(layer, gateModeFor(layer, on));
     });
   });
+  el.querySelectorAll<HTMLButtonElement>("button[data-feedback-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => void setFeedbackGuard(btn.dataset.feedbackMode as FeedbackGuardMode));
+  });
+  el.querySelector<HTMLButtonElement>("button[data-feedback-clear]")?.addEventListener("click", () => void clearFeedbackBanner());
+}
+
+/** PA feedback guard: off / alert / mute, plus the muted-by-guard banner. */
+function renderFeedbackGuard(): string {
+  const st = feedbackGuard;
+  if (!st) return `<div class="text-[10px] text-on-surface-variant pl-1">Feedback guard: unavailable</div>`;
+  const options = feedbackModeOptions(st.hard);
+  const buttons = (["off", "alert", "mute"] as const).map((mode) => {
+    const allowed = options.includes(mode);
+    const active = st.soft === mode;
+    const cls = active ? "bg-primary text-on-primary" : "bg-surface-container text-on-surface-variant";
+    const label = mode === "off" ? "Off" : mode === "alert" ? "Alert only" : "Mute PA";
+    return `<button type="button" data-feedback-mode="${mode}" ${allowed ? "" : "disabled"} class="px-2.5 py-1 rounded-lg font-label-sm text-[11px] font-bold uppercase disabled:opacity-40 disabled:cursor-not-allowed ${cls}">${label}</button>`;
+  }).join("");
+  const banner = st.mutedByGuard
+    ? `<div class="p-2 rounded-lg bg-error-container text-on-error-container text-[11px] flex items-center justify-between gap-2">
+         <span>Feedback guard muted the PA${st.mutedAt ? ` at ${new Date(st.mutedAt).toLocaleTimeString()}` : ""}. Unmute by hand.</span>
+         <button type="button" data-feedback-clear="1" class="px-2 py-0.5 rounded bg-surface-container text-on-surface text-[10px] font-bold uppercase">Dismiss</button>
+       </div>`
+    : "";
+  return `<div class="space-y-1">
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-label-sm text-[12px] font-bold text-on-surface">Feedback guard</span>
+        <div class="flex gap-1">${buttons}</div>
+      </div>
+      <p class="text-[10px] text-on-surface-variant pl-1">Alert only records feedback. Mute PA mutes Main L and R on a confirmed feedback. It never unmutes.</p>
+      ${banner}
+    </div>`;
+}
+
+async function setFeedbackGuard(mode: FeedbackGuardMode): Promise<void> {
+  const current = feedbackGuard;
+  if (!current) return;
+  let restatement: string | undefined;
+  if (needsArmingConfirm(current.soft, mode) && current.armingRestatement) {
+    const text = current.armingRestatement;
+    if (!window.confirm(`Arm the feedback guard? (1/2)\n\n${text}`)) return;
+    if (!window.confirm(`Confirm PA change (2/2)\n\n${text}`)) return;
+    restatement = text;
+  }
+  const res = await apiCall<FeedbackGuardState>("PUT", "/api/v1/feedback-guard", feedbackSetBody(mode, restatement));
+  toastCallback?.(res.ok ? `Feedback guard: ${mode}` : `Feedback guard not changed: ${errorMessage(res.status, res.body, res.text)}`);
+  await fetchGateState();
+}
+
+async function clearFeedbackBanner(): Promise<void> {
+  await apiCall<FeedbackGuardState>("POST", "/api/v1/feedback-guard/clear-banner", {});
+  await fetchGateState();
 }
 
 function renderGateRow(layer: GateLayer, title: string, offLabel: string, onLabel: string): string {

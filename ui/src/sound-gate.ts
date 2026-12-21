@@ -105,3 +105,38 @@ export function errorMessage(status: number, body: unknown, text: string): strin
   if (trimmed) return trimmed.slice(0, 200);
   return `HTTP ${status}`;
 }
+
+// ============================================================================
+// PA feedback guard (pisound via pigateway): off / alert / mute
+// ============================================================================
+
+export type FeedbackGuardMode = "off" | "alert" | "mute";
+
+export interface FeedbackGuardState extends GateState {
+  mutedByGuard: boolean;
+  mutedAt: number | null;
+  armingRestatement?: string;
+}
+
+const FEEDBACK_RANK: Record<FeedbackGuardMode, number> = { off: 0, alert: 1, mute: 2 };
+
+export function isFeedbackGuardState(body: unknown): body is FeedbackGuardState {
+  if (!isGateState(body)) return false;
+  const b = body as unknown as Record<string, unknown>;
+  return typeof b.mutedByGuard === "boolean";
+}
+
+/** Modes the operator may pick: the ones at or below the hard layer. */
+export function feedbackModeOptions(hard: string): FeedbackGuardMode[] {
+  const cap = (hard === "alert" || hard === "mute" ? hard : "off") as FeedbackGuardMode;
+  return (["off", "alert", "mute"] as const).filter((m) => FEEDBACK_RANK[m] <= FEEDBACK_RANK[cap]);
+}
+
+/** Moving the soft layer to mute arms the PA mute: two confirmations, with the restatement shown. */
+export function needsArmingConfirm(currentSoft: string, next: FeedbackGuardMode): boolean {
+  return next === "mute" && currentSoft !== "mute";
+}
+
+export function feedbackSetBody(mode: FeedbackGuardMode, restatement?: string): { mode: FeedbackGuardMode; restatement?: string } {
+  return restatement === undefined ? { mode } : { mode, restatement };
+}
