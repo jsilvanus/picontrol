@@ -3,6 +3,7 @@
 // Rules are created and replaced from the editor (POST and PUT, LAN only on the gateway). This tab never deletes a rule.
 // Every request uses relative paths, so the credentialed fetch installed for the UI listener base applies (see ui-access.ts).
 
+import { copyHandoff } from "./ai-handoff";
 import { bindBackdropDismiss } from "./dialog-dismiss";
 import { escapeHtml } from "./dsp-logic";
 import {
@@ -355,6 +356,19 @@ function onEditorClick(event: Event): void {
     case "cancel":
       editorEl?.close();
       break;
+    case "copy-ai":
+      void editorCopyForAi();
+      break;
+  }
+}
+
+/** Copies the rules handoff (schema, live catalog, venue, examples) for an AI tool. The editor's text is not changed. */
+async function editorCopyForAi(): Promise<void> {
+  setEditorBusy(true);
+  try {
+    setEditorMessage(await copyHandoff("rules"));
+  } finally {
+    setEditorBusy(false);
   }
 }
 

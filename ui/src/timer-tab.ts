@@ -1,6 +1,7 @@
 // Timer tab: deterministic action runner & pre-flight scheduler (PiTimer integration).
 // Talks to pitimer directly (port 3403) or through pigateway /api/v1/timers.
 
+import { copyHandoff } from "./ai-handoff";
 import { muteLeftText } from "./timer-mute";
 
 export interface WarningStage {
@@ -96,6 +97,7 @@ let editorMode: "dsl" | "visual" = "dsl";
 let dslTextValue = "";
 let dslParseError: string | null = null;
 let dslParseWarning: string | null = null;
+let aiCopyMessage: { tone: "ok" | "error"; text: string } | null = null;
 
 // Runs Drawer State
 let isRunsDrawerOpen = false;
@@ -303,6 +305,7 @@ function openCreateModal(): void {
   dslParseError = null;
   dslParseWarning = null;
   isEditorOpen = true;
+  aiCopyMessage = null;
   render();
 }
 
@@ -313,6 +316,7 @@ function openEditModal(timer: TimerDefinition): void {
   dslParseError = null;
   dslParseWarning = null;
   isEditorOpen = true;
+  aiCopyMessage = null;
   render();
 }
 
@@ -660,10 +664,20 @@ function render(): void {
                 <p class="text-xs text-on-surface-variant">
                   Write or paste your timer definition using the deterministic action DSL format.
                 </p>
-                <button type="button" id="timer-validate-dsl-btn" class="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high border border-outline-variant/40 text-xs font-semibold text-on-surface flex items-center gap-1">
-                  <span class="material-symbols-outlined text-[14px]">check_circle</span> Validate Syntax
-                </button>
+                <div class="flex items-center gap-2">
+                  <button type="button" id="timer-copy-ai-btn" title="Copy the timer DSL grammar, venue and examples for an AI tool" class="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high border border-outline-variant/40 text-xs font-semibold text-on-surface flex items-center gap-1">
+                    <span class="material-symbols-outlined text-[14px]">content_copy</span> Copy for AI
+                  </button>
+                  <button type="button" id="timer-validate-dsl-btn" class="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high border border-outline-variant/40 text-xs font-semibold text-on-surface flex items-center gap-1">
+                    <span class="material-symbols-outlined text-[14px]">check_circle</span> Validate Syntax
+                  </button>
+                </div>
               </div>
+
+              ${aiCopyMessage ? `
+                <div class="p-3 rounded-xl ${aiCopyMessage.tone === "ok" ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300" : "bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300"} border text-xs" role="status">
+                  ${escapeHtmlText(aiCopyMessage.text)}
+                </div>` : ""}
 
               ${dslParseError ? `
                 <div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-mono">
@@ -676,12 +690,12 @@ function render(): void {
                 </div>` : ""}
 
               <div class="relative">
-                <textarea id="timer-dsl-textarea" rows="18" class="w-full font-mono text-xs p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/40 text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/50 resize-y leading-relaxed" placeholder="@timer example&#10;  name: &quot;My Timer&quot;&#10;@schedule&#10;  days: Sun&#10;  start: 10:00&#10;@on-start&#10;  piprogram cue &quot;welcome&quot;">${dslTextValue}</textarea>
+                <textarea id="timer-dsl-textarea" rows="18" class="w-full font-mono text-xs p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/40 text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/50 resize-y leading-relaxed" placeholder="@timer example&#10;@id example&#10;@start SUN 10:00&#10;@end 11:30&#10;@on-start&#10;  echo welcome">${dslTextValue}</textarea>
               </div>
 
               <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/30 space-y-1 text-xs text-on-surface-variant">
                 <span class="font-bold text-on-surface">DSL Quick Syntax:</span>
-                <p>• Directives: <code>@timer &lt;id&gt;</code>, <code>@schedule</code>, <code>@warning &lt;N&gt;m</code>, <code>@on-start</code>, <code>@on-end</code>, <code>@on-failure</code></p>
+                <p>• Directives: <code>@timer &lt;name&gt;</code>, <code>@id &lt;id&gt;</code>, <code>@start SUN,MON 10:00</code>, <code>@end 11:30</code>, <code>@warning 15m</code>, <code>@on-start</code>, <code>@on-end</code>, <code>@on-failure</code></p>
                 <p>• Polling & conditions: <code>wait 5s</code>, <code>wait-until "command" contains "ready"</code>, <code>check "command" --else "fail-cmd"</code></p>
                 <p>• Notifications & lights: <code>pinotify: "message"</code>, <code>pitally: tally01 amber blink</code></p>
               </div>
@@ -870,6 +884,13 @@ function bindEvents(): void {
   const modalCancel = containerEl.querySelector<HTMLButtonElement>("#timer-modal-cancel");
   if (modalCancel) modalCancel.onclick = () => { isEditorOpen = false; render(); };
 
+  const modalCopyAi = containerEl.querySelector<HTMLButtonElement>("#timer-copy-ai-btn");
+  if (modalCopyAi) {
+    modalCopyAi.onclick = () => {
+      void copyTimerHandoff();
+    };
+  }
+
   const modalValidate = containerEl.querySelector<HTMLButtonElement>("#timer-validate-dsl-btn");
   if (modalValidate) {
     modalValidate.onclick = () => {
@@ -887,4 +908,16 @@ function bindEvents(): void {
       void saveEditorTimer();
     };
   }
+}
+
+/** Copies the timer DSL handoff for an AI tool. The DSL text in the editor is kept as it is. */
+async function copyTimerHandoff(): Promise<void> {
+  const area = containerEl?.querySelector<HTMLTextAreaElement>("#timer-dsl-textarea");
+  if (area) dslTextValue = area.value;
+  aiCopyMessage = await copyHandoff("timer");
+  render();
+}
+
+function escapeHtmlText(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch] ?? ch);
 }
