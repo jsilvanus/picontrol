@@ -1,17 +1,19 @@
 // Bottom bar choice: which modules show as buttons in the bottom navigation. Other modules stay under More.
 // The choice is stored in this browser (localStorage). Outputs is always shown, so the bar always has a home button.
 
+/** The bar's order: Outputs, Inputs, Video, Stream, Sound, Voice, Content, Status, Events, then the rest. */
 export const BOTTOM_BAR_TABS = [
   "outputs",
-  "sound",
   "inputs",
   "cameras",
   "youtube",
-  "tally",
+  "sound",
   "voice",
-  "radio",
   "renderer",
-  "status"
+  "status",
+  "rules",
+  "radio",
+  "multiview"
 ] as const;
 
 export type BottomBarTab = (typeof BOTTOM_BAR_TABS)[number];
@@ -24,7 +26,6 @@ export const BOTTOM_BAR_ECOSYSTEM_TABS: readonly BottomBarTab[] = [
   "inputs",
   "cameras",
   "youtube",
-  "tally",
   "voice",
   "radio",
   "renderer"
@@ -33,21 +34,25 @@ export const BOTTOM_BAR_ECOSYSTEM_TABS: readonly BottomBarTab[] = [
 export const BOTTOM_BAR_LABELS: Readonly<Record<BottomBarTab, string>> = {
   outputs: "Outputs",
   sound: "Sound",
-  inputs: "Matrix",
+  inputs: "Inputs",
   cameras: "Video",
   youtube: "Stream",
-  tally: "Tally",
   voice: "Voice",
   radio: "Radio",
-  renderer: "Render",
-  status: "Status"
+  renderer: "Content",
+  status: "Status",
+  rules: "Events",
+  multiview: "Multiview"
 };
 
 export const BOTTOM_BAR_STORAGE_KEY = "picontrol.bottomBar";
 
-/** The bar as the app shipped it: every button above. */
+/** Buttons that start off in the bar. Multiview is a link to its own page, so it is added by choice. */
+export const BOTTOM_BAR_OFF_BY_DEFAULT: readonly BottomBarTab[] = ["multiview"];
+
+/** The bar as the app shipped it: every button above except the ones that start off. */
 export function defaultBottomBar(): BottomBarTab[] {
-  return [...BOTTOM_BAR_TABS];
+  return BOTTOM_BAR_TABS.filter((tab) => !BOTTOM_BAR_OFF_BY_DEFAULT.includes(tab));
 }
 
 function isBottomTab(value: unknown): value is BottomBarTab {

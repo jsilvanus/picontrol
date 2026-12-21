@@ -9,15 +9,17 @@ import {
 } from "../ui/src/bottom-bar.ts";
 
 describe("bottom bar choice", () => {
-  it("defaults to every button, in the fixed order", () => {
-    assert.deepEqual(defaultBottomBar(), [...BOTTOM_BAR_TABS]);
-    assert.deepEqual(parseBottomBar(null), [...BOTTOM_BAR_TABS]);
-    assert.deepEqual(parseBottomBar(""), [...BOTTOM_BAR_TABS]);
+  const DEFAULT_BAR = BOTTOM_BAR_TABS.filter((tab) => tab !== "multiview");
+
+  it("defaults to every button except Multiview, in the fixed order", () => {
+    assert.deepEqual(defaultBottomBar(), DEFAULT_BAR);
+    assert.deepEqual(parseBottomBar(null), DEFAULT_BAR);
+    assert.deepEqual(parseBottomBar(""), DEFAULT_BAR);
   });
 
   it("falls back to the default for unreadable or non-list values", () => {
-    assert.deepEqual(parseBottomBar("{not json"), [...BOTTOM_BAR_TABS]);
-    assert.deepEqual(parseBottomBar('{"sound":true}'), [...BOTTOM_BAR_TABS]);
+    assert.deepEqual(parseBottomBar("{not json"), DEFAULT_BAR);
+    assert.deepEqual(parseBottomBar('{"sound":true}'), DEFAULT_BAR);
   });
 
   it("keeps the stored tabs in the fixed order, drops unknown names, and always keeps outputs", () => {
@@ -30,7 +32,9 @@ describe("bottom bar choice", () => {
     assert.equal(inBottomBar(prefs, "radio"), false);
     assert.equal(inBottomBar(prefs, "sound"), true);
     prefs = setBottomTab(prefs, "radio", true);
-    assert.deepEqual(prefs, [...BOTTOM_BAR_TABS]);
+    assert.deepEqual(prefs, DEFAULT_BAR);
+    prefs = setBottomTab(prefs, "multiview", true);
+    assert.equal(inBottomBar(prefs, "multiview"), true);
     assert.deepEqual(setBottomTab(["outputs"], "outputs", false), ["outputs"]);
   });
 
