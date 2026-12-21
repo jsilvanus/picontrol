@@ -1,10 +1,10 @@
 // Venue map dialog (Rules tab). Shows the PiSpace top-down plan with the cameras' view cones and the
 // tracked people, and lets the operator draw detection areas (lectern, speakers, candle lighter).
-// Areas are saved to PiSpace; rules refer to them by id. Reads go to /spaceapi (nginx proxy to pispace
-// :3203). Saving needs the PiSpace edit key, typed in the dialog and not stored.
+// Areas are saved through pigateway (/api/v1/spatial/...), which holds the PiSpace edit key; the browser
+// never sees it. Rules refer to the areas by id.
 import { escapeHtml } from "./dsp-logic";
 
-const SPACE = "/spaceapi";
+const SPACE = "/api/v1/spatial";
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 interface Pt { x: number; y: number }
@@ -63,7 +63,7 @@ async function loadMap(): Promise<void> {
   if (!el) return;
   el.textContent = "Loading the venue map…";
   try {
-    const res = await fetch(`${SPACE}/api/v1/venue/topdown.svg?scale=30`, { cache: "no-store" });
+    const res = await fetch(`${SPACE}/topdown.svg?scale=30`, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
     const doc = new DOMParser().parseFromString(text, "image/svg+xml");
@@ -88,7 +88,7 @@ async function loadMap(): Promise<void> {
 
 async function loadAreas(): Promise<void> {
   try {
-    const res = await fetch(`${SPACE}/api/v1/venue/detection-areas`, { cache: "no-store" });
+    const res = await fetch(`${SPACE}/detection-areas`, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = (await res.json()) as { areas?: Area[] };
     areas = body.areas ?? [];
@@ -219,7 +219,7 @@ async function saveAreas(): Promise<void> {
     return;
   }
   try {
-    const res = await fetch(`${SPACE}/api/v1/venue/detection-areas`, {
+    const res = await fetch(`${SPACE}/detection-areas`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({ areas }),
