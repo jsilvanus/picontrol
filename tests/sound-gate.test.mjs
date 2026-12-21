@@ -64,3 +64,36 @@ describe("sound write gate helpers", () => {
     assert.equal(errorMessage(500, null, ""), "HTTP 500");
   });
 });
+
+import {
+  feedbackModeOptions,
+  feedbackSetBody,
+  isFeedbackGuardState,
+  needsArmingConfirm
+} from "../ui/src/sound-gate.ts";
+
+describe("PA feedback guard helpers", () => {
+  it("offers only modes at or below the hard layer", () => {
+    assert.deepEqual(feedbackModeOptions("off"), ["off"]);
+    assert.deepEqual(feedbackModeOptions("alert"), ["off", "alert"]);
+    assert.deepEqual(feedbackModeOptions("mute"), ["off", "alert", "mute"]);
+    assert.deepEqual(feedbackModeOptions("garbage"), ["off"]);
+  });
+
+  it("only moving to mute counts as arming", () => {
+    assert.equal(needsArmingConfirm("alert", "mute"), true);
+    assert.equal(needsArmingConfirm("off", "mute"), true);
+    assert.equal(needsArmingConfirm("mute", "mute"), false);
+    assert.equal(needsArmingConfirm("mute", "alert"), false);
+  });
+
+  it("sends the restatement only when given", () => {
+    assert.deepEqual(feedbackSetBody("alert"), { mode: "alert" });
+    assert.deepEqual(feedbackSetBody("mute", "text"), { mode: "mute", restatement: "text" });
+  });
+
+  it("recognises the guard state body", () => {
+    assert.equal(isFeedbackGuardState({ hard: "alert", soft: "off", effective: "off", mutedByGuard: false, mutedAt: null }), true);
+    assert.equal(isFeedbackGuardState({ hard: "alert", soft: "off", effective: "off" }), false);
+  });
+});
