@@ -1,5 +1,5 @@
 // Pure helpers for the piprogram tab. No DOM, no fetch, so node can test them.
-import type { LoadReport, Pipeline, PlaylistDocument, PlaylistEntry, StepRow, LibraryItem } from "./types.ts";
+import type { Aspect, LoadReport, Pipeline, PlaylistDocument, PlaylistEntry, StepRow, LibraryItem } from "./types.ts";
 
 export interface StepGroup {
   itemId: string;
@@ -42,6 +42,19 @@ export function pollIntervalMs(pipelines: readonly Pipeline[], hidden = false): 
 }
 
 /** Whole seconds of arming left, 0 when disarmed or past. */
+/** The picture shapes an operator can pick for a feed, with the size each one renders at. */
+export const ASPECT_CHOICES: ReadonlyArray<{ value: Aspect; label: string }> = [
+  { value: "16:9", label: "Landscape 16:9 · 1920×1080" },
+  { value: "9:16", label: "Portrait 9:16 · 1080×1920" },
+  { value: "10:16", label: "Projector 10:16 · 1200×1920" }
+];
+
+/** CSS aspect-ratio for a feed frame, from its real size when known. */
+export function frameRatio(p: Pick<Pipeline, "resolution" | "orientation">): string {
+  if (p.resolution?.width && p.resolution?.height) return `${p.resolution.width} / ${p.resolution.height}`;
+  return p.orientation === "portrait" ? "9 / 16" : "16 / 9";
+}
+
 export function armSecondsLeft(p: Pick<Pipeline, "audioEnabled" | "audioArmedUntil">, now = Date.now()): number {
   if (!p.audioEnabled || !p.audioArmedUntil) return 0;
   const until = Date.parse(p.audioArmedUntil);

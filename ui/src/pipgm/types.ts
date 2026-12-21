@@ -5,6 +5,8 @@ export type FeedId = "PiPGM1" | "PiPGM2" | "PiPGM3";
 export const FEED_IDS: FeedId[] = ["PiPGM1", "PiPGM2", "PiPGM3"];
 
 export type Orientation = "landscape" | "portrait";
+/** Shape of a feed picture: 16:9 landscape, 9:16 portrait, 10:16 the projectors' portrait preset. */
+export type Aspect = "16:9" | "9:16" | "10:16";
 export type PlaybackState = "playing" | "paused" | "stopped";
 export type PipelineState = "idle" | "live" | "blackout" | "starting" | "degraded" | "failed";
 export type ItemKind = "pptx" | "canva" | "youtube" | "video" | "image" | "hymn" | "audio";
@@ -42,6 +44,7 @@ export interface Pipeline {
   label: string;
   hidden?: boolean;
   orientation: Orientation;
+  aspect?: Aspect;
   resolution: { width: number; height: number };
   state: PipelineState;
   fadeToBlack: boolean;

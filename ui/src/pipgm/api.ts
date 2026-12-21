@@ -1,7 +1,7 @@
 // Client for piprogram through the gateway (/api/v1/pipgm/*) and a small poller.
 // Writes need the gateway's own key; the browser only carries its session cookie.
 import type {
-  ActiveFolder, ControlRequest, FeedId, LibraryItem, LibraryPage, LibraryQuery, LibraryStorage, LoadReport, Pipeline,
+  ActiveFolder, Aspect, ControlRequest, FeedId, LibraryItem, LibraryPage, LibraryQuery, LibraryStorage, LoadReport, Pipeline,
   PlaylistDocument, PlaylistSummary, PublishState, SavedPlaylist, SoundUpload, StepsResponse
 } from "./types.ts";
 import { itemsQueryString } from "./library.ts";
@@ -109,6 +109,7 @@ export function createPipgmClient(options: ClientOptions) {
     // operate
     control: (id: FeedId, req: ControlRequest) => call<Pipeline>("POST", `/pipelines/${id}/control`, req),
     ftb: (id: FeedId, on: boolean) => call<Pipeline>("POST", `/pipelines/${id}/ftb`, { fadeToBlack: on }),
+    setAspect: (id: FeedId, aspect: Aspect) => call<Pipeline>("PUT", `/pipelines/${id}/config`, { aspect }),
     audioArm: (id: FeedId, armSeconds?: number) =>
       call<Pipeline>("POST", `/pipelines/${id}/audio`, { audioEnabled: true, ...(armSeconds ? { armSeconds } : {}) }),
     audioDisarm: (id: FeedId) => call<Pipeline>("POST", `/pipelines/${id}/audio`, { audioEnabled: false }),
