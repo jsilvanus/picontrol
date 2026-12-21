@@ -267,6 +267,8 @@ declare global {
     gfxClear: () => Promise<void>;
     gfxOpenLibrary: () => void;
     gfxCloseLibrary: () => void;
+    gfxOpenAtem: () => void;
+    gfxCloseAtem: () => void;
     gfxSetRange: (range: "all" | "today" | "week" | "month") => void;
     gfxSetDay: (value: string) => void;
     gfxSetSearch: (value: string) => void;

@@ -2029,6 +2029,8 @@ function renderCamerasTab(): void {
     ptzConsole.classList.toggle("hidden", isDual);
     ptzConsole.classList.toggle("flex", !isDual);
   }
+  // The graphics card (graphics, library, clear all) belongs to the dual view only.
+  document.getElementById("gfx-panel")?.classList.toggle("hidden", !isDual);
   updateAtemPolling();
   renderFocusButtons();
 
