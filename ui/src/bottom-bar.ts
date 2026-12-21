@@ -12,7 +12,8 @@ export const BOTTOM_BAR_TABS = [
   "renderer",
   "status",
   "rules",
-  "radio"
+  "radio",
+  "multiview"
 ] as const;
 
 export type BottomBarTab = (typeof BOTTOM_BAR_TABS)[number];
@@ -40,14 +41,18 @@ export const BOTTOM_BAR_LABELS: Readonly<Record<BottomBarTab, string>> = {
   radio: "Radio",
   renderer: "Content",
   status: "Status",
-  rules: "Events"
+  rules: "Events",
+  multiview: "Multiview"
 };
 
 export const BOTTOM_BAR_STORAGE_KEY = "picontrol.bottomBar";
 
-/** The bar as the app shipped it: every button above. */
+/** Buttons that start off in the bar. Multiview is a link to its own page, so it is added by choice. */
+export const BOTTOM_BAR_OFF_BY_DEFAULT: readonly BottomBarTab[] = ["multiview"];
+
+/** The bar as the app shipped it: every button above except the ones that start off. */
 export function defaultBottomBar(): BottomBarTab[] {
-  return [...BOTTOM_BAR_TABS];
+  return BOTTOM_BAR_TABS.filter((tab) => !BOTTOM_BAR_OFF_BY_DEFAULT.includes(tab));
 }
 
 function isBottomTab(value: unknown): value is BottomBarTab {
