@@ -24,10 +24,27 @@ function stage(): HTMLElement | null {
   return document.getElementById("venue-map-stage");
 }
 
+/** While the dialog is open, the plan is re-read this often: venue edits and live people/cones show up. */
+const REFRESH_MS = 3000;
+let refreshTimer: number | undefined;
+
 export function initVenueMap(): void {
   const open = document.getElementById("venue-map-open");
   open?.addEventListener("click", () => void openVenueMap());
   dialog()?.addEventListener("click", onDialogClick);
+  dialog()?.addEventListener("close", stopRefresh);
+}
+
+function startRefresh(): void {
+  stopRefresh();
+  refreshTimer = window.setInterval(() => {
+    if (dialog()?.open) void loadMap();
+  }, REFRESH_MS);
+}
+
+function stopRefresh(): void {
+  if (refreshTimer !== undefined) window.clearInterval(refreshTimer);
+  refreshTimer = undefined;
 }
 
 async function openVenueMap(): Promise<void> {
@@ -38,6 +55,7 @@ async function openVenueMap(): Promise<void> {
   statusText = "";
   await Promise.all([loadMap(), loadAreas()]);
   renderSide();
+  startRefresh();
 }
 
 async function loadMap(): Promise<void> {
