@@ -3208,7 +3208,8 @@ async function bootstrap(): Promise<void> {
 
   const session = await ensureUiSession(uiBase);
   currentSessionInfo = session;
-  uiPinSession = Boolean(uiBase && session);
+  // A session counts even on the same-origin LAN page (empty base); the "local" placeholder does not.
+  uiPinSession = Boolean(session && session.role !== "local");
   const isOutsideLan = Boolean(relayBase && uiBase === relayBase && session?.role !== "lan") || session?.role === "relay" || new URLSearchParams(window.location.search).has("relay");
   setOutsideLan(isOutsideLan);
   serverModules = await fetchServerModules(uiBase);
