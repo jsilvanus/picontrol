@@ -129,6 +129,10 @@ button:focus-visible {
 .gfx-row-text { display: flex; flex-direction: column; min-width: 0; }
 .gfx-row-name { font-weight: 700; font-size: 0.9rem; }
 .gfx-row-meta { font-size: 0.7rem; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gfx-btn-wrap { display: inline-flex; align-items: stretch; gap: 2px; }
+.gfx-list-btn { min-width: 2rem; border-radius: 0.5rem; border: 1px solid rgba(127, 127, 127, 0.4); background: transparent; color: inherit; font-size: 0.9rem; cursor: pointer; }
+.gfx-row-actions { display: inline-flex; gap: 0.25rem; margin-left: auto; }
+.gfx-row-action { font-size: 0.75rem; padding: 0 0.4rem; }
 
 /* Camera control dialog: the live view fits the full width (no cropping). */
 #cam-control-feed video,
