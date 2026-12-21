@@ -14,6 +14,7 @@ import { dspRightsFor } from "./dsp-logic";
 import { handleDspValue, setDspRights } from "./dsp-page";
 import { initTimerTab, setTimerTabActive } from "./timer-tab";
 import { initRulesTab, setRulesTabActive } from "./rules-tab";
+import { initVenueMap } from "./venue-map";
 import {
   BOTTOM_BAR_ECOSYSTEM_TABS,
   BOTTOM_BAR_LABELS,
@@ -3448,6 +3449,7 @@ async function bootstrap(): Promise<void> {
   initBottomBarSettings();
   const rulesRoot = document.getElementById("rules-root");
   if (rulesRoot) initRulesTab(rulesRoot);
+  initVenueMap();
   void fetch("/api/v1/composites/compose1")
     .then((r) => (r.ok ? (r.json() as Promise<{ keyColor?: string }>) : null))
     .then((c) => {
