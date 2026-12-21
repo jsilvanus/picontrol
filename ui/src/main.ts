@@ -245,7 +245,7 @@ function buildNotConnectedDataUrl(camLabel: string): string {
     <path d="M302 133 h24 a4 4 0 0 1 4 4 v16 a4 4 0 0 1 -4 4 h-24 a4 4 0 0 1 -4 -4 v-16 a4 4 0 0 1 4 -4 z M330 140 l12 -7 v24 l-12 -7 z" fill="none" stroke="#9c928b" stroke-width="2.5" stroke-linejoin="round"/>
     <line x1="294" y1="122" x2="346" y2="168" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/>
     <text x="320" y="218" text-anchor="middle" fill="#e7ded8" font-family="JetBrains Mono, monospace" font-size="16" font-weight="700" letter-spacing="2">${camLabel} • NOT CONNECTED</text>
-    <text x="320" y="242" text-anchor="middle" fill="#9c928b" font-family="Inter, sans-serif" font-size="12">MediaMTX preview feed offline — press Start Receiving</text>
+    <text x="320" y="242" text-anchor="middle" fill="#9c928b" font-family="Inter, sans-serif" font-size="12">MediaMTX preview feed offline — press Receive</text>
   </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
@@ -1145,6 +1145,26 @@ function renderCropModal(): void {
 // live view wide (fit width), PTZ movement, zoom and presets.
 // ----------------------------------------------------------------------------
 const CAM_HOLD_MS = 450;
+/** Per-camera "Receive" toggle: whether this browser shows the relayed preview. Client-side only. */
+const CAM_RECEIVE_KEY = "picontrol.cam.receive";
+const camReceiveOn: Record<"cam1" | "cam2", boolean> = readCamReceive();
+
+function readCamReceive(): Record<"cam1" | "cam2", boolean> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CAM_RECEIVE_KEY) ?? "{}") as Record<string, unknown>;
+    return { cam1: raw.cam1 === true, cam2: raw.cam2 === true };
+  } catch {
+    return { cam1: false, cam2: false };
+  }
+}
+
+function saveCamReceive(): void {
+  try {
+    localStorage.setItem(CAM_RECEIVE_KEY, JSON.stringify(camReceiveOn));
+  } catch {
+    /* storage unavailable: the choice lasts for this page view only */
+  }
+}
 let camDialogCamId: "cam1" | "cam2" | null = null;
 
 function openCamControlDialog(camId: "cam1" | "cam2"): void {
@@ -1891,7 +1911,8 @@ function renderCameraFeedViewport(camId: "cam1" | "cam2", idx: 1 | 2): void {
 function renderFeedIntoBox(feedBox: HTMLElement, camId: "cam1" | "cam2"): void {
   const cam = camerasMap.get(camId);
   const src = sourcesMap.get(camId);
-  const isReceiving = cam?.streaming === true;
+  // Shown only when this browser chose to receive and the camera's RTMP push is live.
+  const isReceiving = camReceiveOn[camId] && cam?.streaming === true;
   const previewUrl = src?.preview?.available && src?.preview?.url ? src.preview.url : null;
 
   // Show live MediaMTX preview iframe when receiving and MediaMTX preview URL is available;
@@ -2046,15 +2067,15 @@ function renderCamerasTab(): void {
       posEl.textContent = `P:${cam.position.pan} T:${cam.position.tilt} Z:${cam.position.zoom}`;
     }
 
-    const streamBtn = document.getElementById(`cam-stream-btn-${n}`);
+    const rtmpBtn = document.getElementById(`cam-rtmp-btn-${n}`);
     const dot = document.getElementById(`cam-dot-${n}`);
     const meta = document.getElementById(`cam-meta-${n}`);
 
-    if (streamBtn) {
-      streamBtn.textContent = cam.streaming ? "Stop Receiving" : "Start Receiving";
-      streamBtn.className = cam.streaming
+    if (rtmpBtn) {
+      rtmpBtn.textContent = cam.streaming ? "RTMP on" : "RTMP off";
+      rtmpBtn.className = cam.streaming
         ? "px-2 py-0.5 rounded bg-error text-on-error font-label-sm text-[9px] font-bold uppercase shadow-xs"
-        : `px-2 py-0.5 rounded bg-surface-container-lowest ${n === 1 ? "text-primary" : "text-secondary"} font-label-sm text-[9px] font-bold uppercase shadow-xs`;
+        : "px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs";
     }
     if (dot) {
       dot.className = cam.streaming
@@ -2062,8 +2083,24 @@ function renderCamerasTab(): void {
         : "w-2 h-2 rounded-full bg-outline inline-block";
     }
     if (meta) {
-      meta.textContent = cam.streaming ? "Receiving Preview" : "Not Receiving";
+      meta.textContent = !cam.streaming
+        ? "RTMP off"
+        : camReceiveOn[camId as "cam1" | "cam2"]
+          ? "Receiving Preview"
+          : "RTMP on · not receiving";
     }
+  });
+
+  // The Receive label follows the browser's own choice, so it updates even without a camera snapshot.
+  (["cam1", "cam2"] as const).forEach((camId, idx) => {
+    const n = idx + 1;
+    const receiveBtn = document.getElementById(`cam-receive-btn-${n}`);
+    if (!receiveBtn) return;
+    const on = camReceiveOn[camId];
+    receiveBtn.textContent = on ? "Receive on" : "Receive off";
+    receiveBtn.className = on
+      ? "px-2 py-0.5 rounded bg-primary text-on-primary font-label-sm text-[9px] font-bold uppercase shadow-xs"
+      : `px-2 py-0.5 rounded bg-surface-container-lowest ${n === 1 ? "text-primary" : "text-secondary"} font-label-sm text-[9px] font-bold uppercase shadow-xs`;
   });
 
   renderCameraPresets();
@@ -2511,7 +2548,8 @@ async function togglePrivacyBlur(): Promise<void> {
   }
 }
 
-async function toggleCameraStream(camId: "cam1" | "cam2"): Promise<void> {
+/** RTMP: starts or stops picam's push of the camera into MediaMTX. This also feeds detection. */
+async function toggleCameraRtmp(camId: "cam1" | "cam2"): Promise<void> {
   const wasStreaming = Boolean(camerasMap.get(camId)?.streaming);
   const endpoint = wasStreaming
     ? `/api/v1/cameras/${camId}/stream/stop`
@@ -2526,13 +2564,19 @@ async function toggleCameraStream(camId: "cam1" | "cam2"): Promise<void> {
       const isNowStreaming = camerasMap.get(camId)?.streaming ?? !wasStreaming;
       renderCamerasTab();
       const camName = getCameraDisplayName(camId);
-      showToast(
-        `${camName}: ${isNowStreaming ? "Started receiving preview" : "Stopped receiving preview"}`
-      );
+      showToast(`${camName}: RTMP ${isNowStreaming ? "started" : "stopped"}`);
     }
   } catch {
-    showToast("Camera receive toggle failed");
+    showToast("Camera RTMP toggle failed");
   }
+}
+
+/** Receive: whether this browser shows the camera's relayed preview. Only this page changes, the camera stream does not. */
+function toggleCameraReceive(camId: "cam1" | "cam2"): void {
+  camReceiveOn[camId] = !camReceiveOn[camId];
+  saveCamReceive();
+  renderCamerasTab();
+  showToast(`${getCameraDisplayName(camId)}: ${camReceiveOn[camId] ? "receiving preview" : "not receiving"}`);
 }
 
 function adjustPtzSpeed(delta: number): void {
@@ -2899,7 +2943,8 @@ window.toggleRtspStream = toggleRtspStream;
 window.toggleMatrixLock = toggleMatrixLock;
 window.routeMatrixCrosspoint = routeMatrixCrosspoint;
 window.tapCameraCard = tapCameraCard;
-window.toggleCameraStream = toggleCameraStream;
+window.toggleCameraRtmp = toggleCameraRtmp;
+window.toggleCameraReceive = toggleCameraReceive;
 window.toggleSavePresetMode = toggleSavePresetMode;
 window.setPresetViewMode = setPresetViewMode;
 window.renderCameraPresets = renderCameraPresets;

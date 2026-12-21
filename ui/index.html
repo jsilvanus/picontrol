@@ -440,7 +440,10 @@
           </div>
           <div class="px-space-sm py-1.5 bg-surface-container-high flex items-center justify-between gap-1">
             <span class="font-label-sm text-[10px] text-on-surface-variant truncate" id="cam-meta-1">RTMP Preview Feed</span>
-            <button type="button" onclick="event.stopPropagation(); toggleCameraStream('cam1')" id="cam-stream-btn-1" class="px-2 py-0.5 rounded bg-surface-container-lowest text-primary font-label-sm text-[9px] font-bold uppercase shadow-xs">Start Receiving</button>
+            <div class="flex items-center gap-1">
+              <button type="button" onclick="event.stopPropagation(); toggleCameraRtmp('cam1')" id="cam-rtmp-btn-1" class="px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="RTMP push from picam to MediaMTX (also feeds detection)">RTMP off</button>
+              <button type="button" onclick="event.stopPropagation(); toggleCameraReceive('cam1')" id="cam-receive-btn-1" class="px-2 py-0.5 rounded bg-surface-container-lowest text-primary font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Show this camera's relayed preview in this browser">Receive off</button>
+            </div>
           </div>
         </div>
 
@@ -464,7 +467,10 @@
           </div>
           <div class="px-space-sm py-1.5 bg-surface-container-high flex items-center justify-between gap-1">
             <span class="font-label-sm text-[10px] text-on-surface-variant truncate" id="cam-meta-2">RTMP Preview Feed</span>
-            <button type="button" onclick="event.stopPropagation(); toggleCameraStream('cam2')" id="cam-stream-btn-2" class="px-2 py-0.5 rounded bg-surface-container-lowest text-secondary font-label-sm text-[9px] font-bold uppercase shadow-xs">Start Receiving</button>
+            <div class="flex items-center gap-1">
+              <button type="button" onclick="event.stopPropagation(); toggleCameraRtmp('cam2')" id="cam-rtmp-btn-2" class="px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="RTMP push from picam to MediaMTX (also feeds detection)">RTMP off</button>
+              <button type="button" onclick="event.stopPropagation(); toggleCameraReceive('cam2')" id="cam-receive-btn-2" class="px-2 py-0.5 rounded bg-surface-container-lowest text-secondary font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Show this camera's relayed preview in this browser">Receive off</button>
+            </div>
           </div>
         </div>
       <!-- Single Cam Detailed Parameter Matrix (Shown ONLY in Single View, hidden in Dual View) -->
