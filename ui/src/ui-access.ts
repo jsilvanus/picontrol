@@ -187,7 +187,7 @@ let activeSessionPromise: Promise<UiSessionInfo | null> | null = null;
 
 /** Resolves once a session exists; invokes the pin prompt modal until then. */
 export async function ensureUiSession(base: string): Promise<UiSessionInfo | null> {
-  if (!base) return { role: "local" };
+  // Same-origin (LAN) pages have an empty base too: they still read the session, so a Tunnus or PIN login shows.
   const check = async (): Promise<UiSessionInfo | null> => {
     try {
       const res = await fetch(`${base}/ui/api/session`, { credentials: "include" });
@@ -198,6 +198,8 @@ export async function ensureUiSession(base: string): Promise<UiSessionInfo | nul
   };
   const existing = await check();
   if (existing) return existing;
+  // No base and no session: an open LAN page, nothing to log in to here.
+  if (!base) return { role: "local" };
   if (activeSessionPromise) return activeSessionPromise;
 
   if (pinPromptHandler) {

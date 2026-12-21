@@ -30,11 +30,6 @@
       <div class="flex items-center gap-2 flex-shrink-0">
         <!-- Fast Navigation to Sound Mixer (Conditional) -->
 
-        <!-- Fast Navigation to Multiview (shown on LAN only) -->
-        <a href="/multiview" id="top-multiview-btn" class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed border border-primary/20 text-[10px] font-label-sm font-bold uppercase transition-all hover:bg-primary hover:text-on-primary active:scale-95">
-          <span class="material-symbols-outlined text-[14px]">grid_view</span>
-          <span>Multiview</span>
-        </a>
 
         <!-- Auth Lock / Unlock Button -->
         <button id="top-auth-btn" type="button" onclick="openAuthModal()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant/40 text-[10px] font-label-sm font-bold uppercase transition-all active:scale-95" title="Lock: ends the PIN session (a session lasts 24 h from the last activity)">
@@ -407,6 +402,14 @@
             </button>
           </div>
         </div>
+      </div>
+
+      <!-- Multiview link, at the bottom of the inputs (shown on LAN only, see applyModuleVisibility) -->
+      <div class="flex justify-center pt-2">
+        <a href="/multiview" id="top-multiview-btn" class="hidden items-center gap-1 px-3 py-1.5 rounded-full bg-primary-fixed text-on-primary-fixed border border-primary/20 text-[10px] font-label-sm font-bold uppercase transition-all hover:bg-primary hover:text-on-primary active:scale-95">
+          <span class="material-symbols-outlined text-[14px]">grid_view</span>
+          <span>Multiview</span>
+        </a>
       </div>
     </section>
 
