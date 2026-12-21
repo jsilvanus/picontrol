@@ -212,16 +212,10 @@ function finishDraft(): void {
 }
 
 async function saveAreas(): Promise<void> {
-  const key = (document.getElementById("vm-key") as HTMLInputElement | null)?.value.trim() ?? "";
-  if (!key) {
-    statusText = "Type the PiSpace edit key to save.";
-    renderSide();
-    return;
-  }
   try {
     const res = await fetch(`${SPACE}/detection-areas`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ areas }),
     });
     const body = (await res.json().catch(() => ({}))) as { error?: string; count?: number };
