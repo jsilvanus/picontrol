@@ -29,6 +29,7 @@ import {
 import { isOutsideLan, resolveApiUrl, resolveGatewayBaseUrl, setOutsideLan, setRuntimeGatewayBase } from "./config";
 import { currentRunId, openRunPage } from "./run-page";
 import { renderStatusTab, setStatusTabActive, refreshStatusTelemetry } from "./status-tab";
+import { startFrozenNotice } from "./frozen-notice";
 import { applyModuleVisibility, fetchServerModules, chooseUiBackend, ensureUiSession, installCredentialedFetch, registerPinPromptHandler, type UiSessionInfo } from "./ui-access";
 
 // Global Fetch Interceptor for Gateway URL Routing & Authentication
@@ -3448,6 +3449,7 @@ async function bootstrap(): Promise<void> {
   const timerRoot = document.getElementById("timer-root");
   if (timerRoot) initTimerTab(timerRoot);
   initBottomBarSettings();
+  startFrozenNotice();
   const rulesRoot = document.getElementById("rules-root");
   if (rulesRoot) initRulesTab(rulesRoot);
   initVenueMap();
