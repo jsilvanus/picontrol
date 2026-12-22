@@ -67,7 +67,9 @@ describe("sound write gate helpers", () => {
 
 import {
   feedbackModeOptions,
+  detectorSetBody,
   feedbackSetBody,
+  guardCoverage,
   isFeedbackGuardState,
   needsArmingConfirm
 } from "../ui/src/sound-gate.ts";
@@ -95,5 +97,21 @@ describe("PA feedback guard helpers", () => {
   it("recognises the guard state body", () => {
     assert.equal(isFeedbackGuardState({ hard: "alert", soft: "off", effective: "off", mutedByGuard: false, mutedAt: null }), true);
     assert.equal(isFeedbackGuardState({ hard: "alert", soft: "off", effective: "off" }), false);
+  });
+});
+
+describe("PA feedback guard coverage", () => {
+  it("detector follows the switch: on for alert or mute, off for off", () => {
+    assert.deepEqual(detectorSetBody("alert"), { enabled: true });
+    assert.deepEqual(detectorSetBody("mute"), { enabled: true });
+    assert.deepEqual(detectorSetBody("off"), { enabled: false });
+  });
+
+  it("shows when nothing is listening", () => {
+    assert.equal(guardCoverage("off", null).ok, true);
+    assert.equal(guardCoverage("alert", { enabled: true }).ok, true);
+    assert.equal(guardCoverage("alert", { enabled: false }).ok, false);
+    assert.equal(guardCoverage("mute", null).ok, false);
+    assert.match(guardCoverage("alert", { enabled: false }).message, /off/);
   });
 });

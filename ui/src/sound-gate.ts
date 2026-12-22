@@ -140,3 +140,32 @@ export function needsArmingConfirm(currentSoft: string, next: FeedbackGuardMode)
 export function feedbackSetBody(mode: FeedbackGuardMode, restatement?: string): { mode: FeedbackGuardMode; restatement?: string } {
   return restatement === undefined ? { mode } : { mode, restatement };
 }
+
+/** pivoice feedback detector (GET/PUT /api/v1/voice/feedback-guard). Off at every start. */
+export interface FeedbackDetectorState {
+  enabled: boolean;
+  holdOffActive?: boolean;
+  inRun?: unknown;
+  lastReport?: unknown;
+}
+
+export function isFeedbackDetectorState(body: unknown): body is FeedbackDetectorState {
+  if (!body || typeof body !== "object") return false;
+  return typeof (body as Record<string, unknown>).enabled === "boolean";
+}
+
+/** The detector is on exactly when the guard is alert or mute. */
+export function detectorSetBody(mode: FeedbackGuardMode): { enabled: boolean } {
+  return { enabled: mode !== "off" };
+}
+
+/**
+ * Whether the switch is actually covered: alert or mute with no running detector means nothing listens.
+ * `detector` is null when pivoice cannot be reached.
+ */
+export function guardCoverage(mode: string, detector: FeedbackDetectorState | null): { ok: boolean; message: string } {
+  if (mode === "off") return { ok: true, message: "Detector off" };
+  if (!detector) return { ok: false, message: "Not listening: the pivoice detector could not be reached." };
+  if (!detector.enabled) return { ok: false, message: "Not listening: the pivoice detector is off. Set the switch again to start it." };
+  return { ok: true, message: "Detector running" };
+}

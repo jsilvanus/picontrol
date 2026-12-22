@@ -14,8 +14,11 @@
 
 import {
   errorMessage,
+  detectorSetBody,
   feedbackModeOptions,
   feedbackSetBody,
+  guardCoverage,
+  isFeedbackDetectorState,
   formatZones,
   gateModeFor,
   isFeedbackGuardState,
@@ -27,6 +30,7 @@ import {
   needsArmingConfirm,
   nextConfirmStep,
   requiredCount,
+  type FeedbackDetectorState,
   type FeedbackGuardMode,
   type FeedbackGuardState,
   type GateLayer,
@@ -101,6 +105,8 @@ let soundTabActive = false;
 const gateStates: Record<GateLayer, GateState | null> = { dsp: null, agc: null };
 // PA feedback guard state (pigateway proxies pisound); null = not loaded
 let feedbackGuard: FeedbackGuardState | null = null;
+// pivoice feedback detector; null = unreachable
+let feedbackDetector: FeedbackDetectorState | null = null;
 // Proposal waiting for confirmation in the confirm dialog
 let pendingProposal: WriteProposal | null = null;
 let pendingDone = 0;
@@ -308,6 +314,8 @@ async function fetchGateState(): Promise<void> {
   gateStates.agc = agc.ok && isGateState(agc.body) ? agc.body : null;
   const fb = await apiCall<FeedbackGuardState>("GET", "/api/v1/feedback-guard");
   feedbackGuard = fb.ok && isFeedbackGuardState(fb.body) ? fb.body : null;
+  const det = await apiCall<FeedbackDetectorState>("GET", "/api/v1/voice/feedback-guard");
+  feedbackDetector = det.ok && isFeedbackDetectorState(det.body) ? det.body : null;
   renderGatePanel();
 }
 
@@ -371,6 +379,8 @@ function renderFeedbackGuard(): string {
     const label = mode === "off" ? "Off" : mode === "alert" ? "Alert only" : "Mute PA";
     return `<button type="button" data-feedback-mode="${mode}" ${allowed ? "" : "disabled"} class="px-2.5 py-1 rounded-lg font-label-sm text-[11px] font-bold uppercase disabled:opacity-40 disabled:cursor-not-allowed ${cls}">${label}</button>`;
   }).join("");
+  const cov = guardCoverage(st.soft, feedbackDetector);
+  const coverageLine = `<p class="text-[11px] font-bold ${cov.ok ? "text-on-surface-variant" : "text-error"} pl-1">Detector (pivoice): ${cov.message}</p>`;
   const banner = st.mutedByGuard
     ? `<div class="p-2 rounded-lg bg-error-container text-on-error-container text-[11px] flex items-center justify-between gap-2">
          <span>Feedback guard muted the PA${st.mutedAt ? ` at ${new Date(st.mutedAt).toLocaleTimeString()}` : ""}. Unmute by hand.</span>
@@ -383,6 +393,7 @@ function renderFeedbackGuard(): string {
         <div class="flex gap-1">${buttons}</div>
       </div>
       <p class="text-[10px] text-on-surface-variant pl-1">Alert only records feedback. Mute PA mutes Main L and R on a confirmed feedback. It never unmutes.</p>
+      ${coverageLine}
       ${banner}
     </div>`;
 }
@@ -397,7 +408,21 @@ async function setFeedbackGuard(mode: FeedbackGuardMode): Promise<void> {
     if (!window.confirm(`Confirm PA change (2/2)\n\n${text}`)) return;
     restatement = text;
   }
+  // Turning on: start the detector first, so mute is never armed with nothing listening.
+  // Turning off: stop the PA side first, then the detector.
+  const turningOn = mode !== "off";
+  if (turningOn) {
+    const det = await apiCall<FeedbackDetectorState>("PUT", "/api/v1/voice/feedback-guard", detectorSetBody(mode));
+    if (!det.ok) {
+      toastCallback?.(`Detector not started: ${errorMessage(det.status, det.body, det.text)}. Feedback guard unchanged.`);
+      await fetchGateState();
+      return;
+    }
+  }
   const res = await apiCall<FeedbackGuardState>("PUT", "/api/v1/feedback-guard", feedbackSetBody(mode, restatement));
+  if (!turningOn) {
+    await apiCall<FeedbackDetectorState>("PUT", "/api/v1/voice/feedback-guard", detectorSetBody(mode));
+  }
   toastCallback?.(res.ok ? `Feedback guard: ${mode}` : `Feedback guard not changed: ${errorMessage(res.status, res.body, res.text)}`);
   await fetchGateState();
 }
