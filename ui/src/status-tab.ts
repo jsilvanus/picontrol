@@ -1,3 +1,4 @@
+import { writeMarkup } from "./live-render";
 import { resolveApiUrl } from "./config";
 import type {
   EcosystemStatus,
@@ -308,7 +309,7 @@ export function renderStatusTab(
     ? `<span class="text-[10px] text-on-surface-variant">Updated: ${new Date(updatedTime).toLocaleTimeString()}</span>`
     : "";
 
-  root.innerHTML = `
+  const markup = `
     <div class="flex items-center justify-between mb-1">
       <h2 class="font-headline-sm text-[15px] font-bold text-on-surface">System & Module Status</h2>
       <div class="flex items-center gap-2">
@@ -322,6 +323,7 @@ export function renderStatusTab(
       ${renderConnectionsSection(telemetry, effectiveEco)}
       ${renderModuleButtons(effectiveEco, serverModules)}
     </div>`;
+  writeMarkup(root, markup);
 }
 
 export async function refreshStatusTelemetry(): Promise<void> {

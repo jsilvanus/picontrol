@@ -1,3 +1,4 @@
+import { writeMarkup } from "./live-render";
 // Voice tab: Audio pipeline flow page (Capture -> STT -> Captions -> Web Radio).
 // Talks to pigateway /api/v1/voice/*, /api/v1/voice/transcripts & /api/v1/radio-relay with ambient session PIN auth.
 import { renderCaptionItem } from "@piecosystem/piui";
@@ -206,7 +207,7 @@ function render(status: VoiceStatus | null, config: VoiceConfig | null, error: s
       }).join("")
     : `<div class="p-3 text-center text-[12px] text-on-surface-variant italic">Ei viimeaikaisia tekstitystapahtumia. Tekstitykset näkyvät tässä reaaliajassa puheen alkaessa.</div>`;
 
-  root.innerHTML = `
+  const markup = `
     <div class="space-y-space-md">
       <!-- PIPELINE FLOW BREADCRUMB / HEADER -->
       <div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/40 shadow-sm space-y-2">
@@ -454,6 +455,7 @@ function render(status: VoiceStatus | null, config: VoiceConfig | null, error: s
 
       ${message ? `<p class="font-label-sm text-[11px] text-primary px-1 font-semibold">${escapeHtml(message)}</p>` : ""}
     </div>`;
+  writeMarkup(root, markup);
 }
 
 async function refresh(): Promise<void> {

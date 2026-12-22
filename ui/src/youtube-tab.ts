@@ -1,3 +1,4 @@
+import { writeMarkup } from "./live-render";
 // YouTube & Video Stream Flow tab: live stream pipeline monitoring & control.
 // Pipeline: Hardware Encoder (Matrox Monarch HDX) -> YouTube Live -> Closed Captions. ATEM controls live on the Video page.
 // Talks to pitube (/api/v1/youtube or :3500) and pigateway (/api/v1/video-mixer and /api/v1/encoder).
@@ -314,7 +315,7 @@ function render(): void {
   const enc2Running = encoderState?.encoder2?.state === "RUNNING" || encoderState?.encoder2?.state === "ACTIVE";
   const isEncoderActive = enc1Running || enc2Running;
 
-  containerEl.innerHTML = `
+const markup = `
     <div class="space-y-space-md">
       <!-- PIPELINE HEADER WITH BREADCRUMB -->
       <div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/40 shadow-sm space-y-2">
@@ -618,7 +619,7 @@ function render(): void {
     </div>
   `;
 
-  attachHandlers();
+  if (writeMarkup(containerEl, markup)) attachHandlers();
 }
 
 function attachHandlers(): void {

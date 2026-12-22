@@ -1,3 +1,4 @@
+import { writeMarkup } from "./live-render";
 // Rules tab: event rules from pigateway (/api/v1/rules). Lists each rule with its state, enables and disables it,
 // pauses it for a preset duration, runs a replay dry run, and shows the audit log (newest first, last 50).
 // Rules are created and replaced from the editor (POST and PUT, LAN only on the gateway). This tab never deletes a rule.
@@ -66,7 +67,6 @@ let busyRuleId: string | null = null;
 let pauseOpenRuleId: string | null = null;
 const testResults = new Map<string, { summary: TestSummary | null; error: string | null }>();
 
-let lastHtml = "";
 let logOpen = false;
 let logFilter = "";
 let logLines: LogLine[] = [];
@@ -614,8 +614,6 @@ function render(): void {
       ${listBlock}
       ${logHtml()}
     </div>`;
-  // A poll that changes nothing leaves the DOM alone, so an open select or the pause menu is not closed every 5 s.
-  if (html === lastHtml) return;
-  lastHtml = html;
-  containerEl.innerHTML = html;
+  // Rewritten only when the markup changed, and not while the editor dialog is open.
+  writeMarkup(containerEl, html, { busy: !!editorEl?.open });
 }

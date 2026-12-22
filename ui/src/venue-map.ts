@@ -38,7 +38,8 @@ export function initVenueMap(): void {
 function startRefresh(): void {
   stopRefresh();
   refreshTimer = window.setInterval(() => {
-    if (dialog()?.open) void loadMap();
+    // Not while an area is being drawn: the plan waits and catches up on the next tick after it is finished.
+    if (dialog()?.open && draft.length === 0) void loadMap();
   }, REFRESH_MS);
 }
 

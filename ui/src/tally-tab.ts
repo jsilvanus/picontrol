@@ -1,3 +1,4 @@
+import { writeMarkup } from "./live-render";
 // Tally tab & camera director PTZ cues (pitally integration for Tally-Ma wireless tally lights).
 // Talks to pitally (port 3107 or via gateway /api/v1/lights).
 
@@ -456,7 +457,7 @@ function render(): void {
 
   const selectedLight = lights.find(l => l.id === selectedSetupLightId) ?? lights[0];
 
-  containerEl.innerHTML = `
+const markup = `
     <div class="space-y-space-md">
       <!-- HEADER CARD WITH SUB-PAGE NAVIGATION -->
       <div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/40 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
@@ -511,7 +512,7 @@ function render(): void {
     </div>
   `;
 
-  attachHandlers();
+  if (writeMarkup(containerEl, markup)) attachHandlers();
 }
 
 function renderLivePage(): string {
