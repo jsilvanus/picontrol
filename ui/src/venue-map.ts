@@ -38,7 +38,8 @@ export function initVenueMap(): void {
 function startRefresh(): void {
   stopRefresh();
   refreshTimer = window.setInterval(() => {
-    if (dialog()?.open) void loadMap();
+    // Not while an area is being drawn: the plan waits and catches up on the next tick after it is finished.
+    if (dialog()?.open && draft.length === 0) void loadMap();
   }, REFRESH_MS);
 }
 
@@ -53,19 +54,26 @@ async function openVenueMap(): Promise<void> {
   if (!d.open) d.showModal();
   draft = [];
   statusText = "";
+  lastSvgText = null;
   await Promise.all([loadMap(), loadAreas()]);
   renderSide();
   startRefresh();
 }
 
+/** The last SVG text drawn, so a refresh with nothing new leaves the page alone. */
+let lastSvgText: string | null = null;
+
 async function loadMap(): Promise<void> {
   const el = stage();
   if (!el) return;
-  el.textContent = "Loading the venue map…";
+  // Only the first load shows a placeholder. A refresh used to blank the stage every 3 s, which collapsed
+  // the dialog's layout and dropped clicks that landed while the map was gone.
+  if (lastSvgText === null) el.textContent = "Loading the venue map…";
   try {
     const res = await fetch(`${SPACE}/topdown.svg?scale=30`, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
+    if (text === lastSvgText && el.querySelector("svg")) return;
     const doc = new DOMParser().parseFromString(text, "image/svg+xml");
     const svg = doc.documentElement;
     if (svg.nodeName !== "svg") throw new Error("not an SVG");
@@ -74,6 +82,7 @@ async function loadMap(): Promise<void> {
       minY: Number(svg.getAttribute("data-min-y")),
       scale: Number(svg.getAttribute("data-scale")),
     };
+    lastSvgText = text;
     el.innerHTML = "";
     el.appendChild(document.importNode(svg, true));
     const root = el.querySelector("svg") as SVGSVGElement | null;
@@ -81,8 +90,8 @@ async function loadMap(): Promise<void> {
     root?.setAttribute("style", "width:100%;height:auto;cursor:crosshair");
     drawDraft();
   } catch (err) {
-    el.textContent = `Could not load the venue map from PiSpace: ${(err as Error).message}`;
-    frame = null;
+    // Keep the map on screen when a refresh fails; only a first load shows the error in its place.
+    if (lastSvgText === null) el.textContent = `Could not load the venue map from PiSpace: ${(err as Error).message}`;
   }
 }
 
