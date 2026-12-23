@@ -1918,10 +1918,10 @@ async function playRelayPreview(box: HTMLElement, video: HTMLVideoElement, src: 
       });
       hls.on("hlsError", (_event, data) => {
         if (!box.contains(video)) return;
-        // A segment that MediaMTX already dropped: reload the playlist and jump to the live edge.
+        // A segment that MediaMTX already dropped: say so, and let the player move on to the next live piece. (A forced
+        // reload per 404 made more requests on the slow link and did not play better in the test.)
         if (data.details === "fragLoadError" && data.response?.code === 404) {
           setRelayPreviewMessage(box, "Picture is catching up…");
-          hls.startLoad(-1);
           return;
         }
         if (data.fatal) {
