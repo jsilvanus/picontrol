@@ -98,14 +98,6 @@ export function recordingFilename(now = new Date(), mime = "audio/webm"): string
   return `recording-${stamp}.${extensionForMime(mime)}`;
 }
 
-/** Checks a chosen file before upload. Returns an error text or null. */
-export function checkSoundFile(file: { name: string; type: string; size: number }): string | null {
-  if (file.size <= 0) return "The file is empty.";
-  if (file.size > MAX_SOUND_BYTES) return `The file is too large (${Math.round(file.size / 1048576)} MB). The limit is ${MAX_SOUND_BYTES / 1048576} MB.`;
-  const looksAudio = file.type.startsWith("audio/") || file.type === "video/webm" || /\.(wav|mp3|m4a|aac|ogg|oga|opus|flac|webm|mp4)$/i.test(file.name);
-  return looksAudio ? null : "This does not look like a sound file.";
-}
-
 /** Normalises a typed library type: lowercase letters, digits and dashes, at most 32 characters. */
 export function normalizeType(raw: string): string | undefined {
   const t = raw.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32);
@@ -144,6 +136,7 @@ export type Preview =
   | { kind: "audio" | "image" | "video"; url: string; mime?: string }
   | { kind: "hymn"; stanzas: Array<{ number: string; text: string }> }
   | { kind: "youtube"; url?: string }
+  | { kind: "slides"; pictures: string[]; count: number }
   | { kind: "steps"; count: number }
   | { kind: "none" };
 
@@ -157,8 +150,26 @@ export function previewOf(item: LibraryItem, resolve: (path: string) => string):
     return { kind: "hymn", stanzas: item.hymn.stanzas.map((s) => ({ number: s.stanzaNumber, text: s.lines.join("\n") })) };
   }
   if (item.kind === "youtube") return { kind: "youtube", ...(item.youtube?.url ? { url: item.youtube.url } : {}) };
+  if (item.kind === "pptx" && item.pptx?.pages?.length) {
+    return { kind: "slides", pictures: item.pptx.pages.map((p) => resolve(p.assetUrl)), count: item.pptx.pages.length };
+  }
   if ((item.steps?.length ?? 0) > 0) return { kind: "steps", count: item.steps!.length };
   return { kind: "none" };
+}
+
+/** Whether pictures of the slides are being made now, so the page should look again soon. */
+export function isConverting(item: LibraryItem): boolean {
+  const state = item.pptx?.conversion?.state;
+  return state === "queued" || state === "converting";
+}
+
+/** What to tell about the pictures of a slide file; null when they are ready or were never needed. */
+export function slideNote(item: LibraryItem): { text: string; retry: boolean } | null {
+  const c = item.pptx?.conversion;
+  if (!c || c.state === "done") return null;
+  if (isConverting(item)) return { text: "Making pictures of the slides…", retry: false };
+  if (c.state === "unavailable") return { text: "The slide converter is not installed on the Pi. A PowerPoint shows as plain text until it is.", retry: true };
+  return { text: `The pictures of the slides could not be made${c.error ? `: ${c.error}` : ""}.`, retry: true };
 }
 
 /** "Uploaded", "Recorded" or "Created": how the item came to the library. */

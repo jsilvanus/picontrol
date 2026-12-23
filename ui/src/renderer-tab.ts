@@ -9,16 +9,19 @@ import {
   formatCountdown, groupSteps, moveEntry, parsePlaylistDocument, pollIntervalMs, removeAt, sameIds, addUnique, toDocument,
   type StepGroup
 } from "./pipgm/logic";
+import { contentPageFromPath, contentPath } from "./page-address";
+import { createAddPanel } from "./pipgm/add-panel";
 import {
-  checkSoundFile, extensionForMime, formatDuration, localDay, normalizeType, pickRecorderMime, presetRange, reasonLabel,
-  canRemoveFromActive, composeHymnNumber, formatStamp, hymnalPrefixOf, originLabel, previewOf, recordingFilename, recordingSupport, titleFromFilename, toggleType, typeLabel, type DatePreset
+  formatDuration, normalizeType, presetRange, reasonLabel, canRemoveFromActive, formatStamp, hymnalPrefixOf, isConverting, originLabel,
+  previewOf, slideNote, toggleType, typeLabel, type DatePreset
 } from "./pipgm/library";
+import { createUsageView } from "./pipgm/usage-view";
 import {
-  FEED_IDS, type ActiveFolder, type Aspect, type FeedId, type LibraryItem, type LibraryPage, type Pipeline, type PlaylistSummary, type PublishState,
+  FEED_IDS, type ActiveFolder, type Aspect, type FeedId, type LibraryItem, type LibraryPage, type LibraryQuery, type Pipeline, type PlaylistSummary, type PublishState,
   type StepsResponse, type LoadReport
 } from "./pipgm/types";
 
-type View = { name: "operate" } | { name: "monitor" } | { name: "library" } | { name: "feed"; id: FeedId };
+type View = { name: "operate" } | { name: "monitor" } | { name: "library" } | { name: "usage" } | { name: "feed"; id: FeedId };
 
 const client = createPipgmClient({ resolve: (p) => resolveApiUrl(p) });
 const FEED_LABEL: Record<FeedId, string> = { PiPGM1: "PiPGM 1", PiPGM2: "PiPGM 2", PiPGM3: "PiPGM 3" };
@@ -52,13 +55,11 @@ let libFilter = {
 /** The filtered, paged answer of the service (the full list in `library` stays for lookups). */
 let libPage: LibraryPage | null = null;
 let libLimit = PAGE_SIZE;
+/** Names of the people who added items, by creator id. Empty when Tunnus does not give them. */
+let creatorNames: Record<string, string> = {};
 let activeFolder: ActiveFolder | null = null;
 let activeDate = "";
 let plpForm = { name: "", orientation: "", includeAudio: false };
-/** A sound waiting for its title, type and use date: a recording or a chosen file. */
-let soundSrc: { blob: Blob; filename: string; mime: string; recorded: boolean; url: string } | null = null;
-let soundForm = { title: "", type: "", useAt: "" };
-let rec: { recorder: MediaRecorder; stream: MediaStream; chunks: Blob[]; startedAt: number; mime: string; tick: number } | null = null;
 let textTimer: number | undefined;
 let panelOpen: { editor: boolean; saved: boolean } = { editor: true, saved: false };
 let dragIndex: number | null = null;
@@ -69,6 +70,29 @@ let clockTimer: number | undefined;
 let offline = false;
 /** Publishing to MediaMTX per feed; null until known or when the gateway does not answer. */
 let publish: PublishState | null = null;
+
+let conversionTimer: number | undefined;
+
+const libraryTypes = (): string[] => [...new Set([...(libPage?.standardTypes ?? []), ...(libPage?.types ?? []).map((t) => t.type)])];
+
+const addPanel = createAddPanel({
+  client,
+  render: (force) => render(force),
+  warn: (title, next) => { banner = { title, next }; render(true); },
+  showError,
+  saved: (items) => {
+    banner = null;
+    say(items.length === 1 ? `Saved “${items[0]!.title}” to the library.` : `Saved ${items.length} items to the library.`);
+    void ensureLibrary(true);
+    void loadActive();
+    if (items.some((i) => i.creator && !creatorNames[i.creator])) void loadCreatorNames();
+  },
+  confirmPermanent: (run) => { pendingAdd = run; dialog = "permanent"; render(true); },
+  hymnals: () => libPage?.hymnalList ?? [{ prefix: "VK", name: "Virsikirja" }, { prefix: "LV", name: "Lasten virsi" }],
+  types: libraryTypes
+});
+
+const usageView = createUsageView({ client, render: (force) => render(force), showError, types: libraryTypes });
 
 const poller = createPoller(
   client,
@@ -98,6 +122,13 @@ function esc(value: unknown): string {
 
 function feed(id: FeedId): Pipeline | undefined {
   return pipelines.find((p) => p.id === id);
+}
+
+/** A short message above the page that goes away by itself. */
+function say(text: string): void {
+  notice = text;
+  render();
+  setTimeout(() => { if (notice === text) { notice = ""; render(); } }, 4000);
 }
 
 function showError(error: unknown): void {
@@ -151,12 +182,16 @@ async function ensureLibrary(force = false): Promise<void> {
   render();
 }
 
+function libraryQuery(): LibraryQuery {
+  return {
+    type: libFilter.types, hymnal: libFilter.hymnals, q: libFilter.text, usedFrom: libFilter.from, usedTo: libFilter.to,
+    unscheduled: libFilter.unscheduled, sort: libFilter.sort, limit: libLimit
+  };
+}
+
 async function loadLibraryPage(): Promise<void> {
   try {
-    libPage = await client.getLibraryPage({
-      type: libFilter.types, hymnal: libFilter.hymnals, q: libFilter.text, usedFrom: libFilter.from, usedTo: libFilter.to,
-      unscheduled: libFilter.unscheduled, sort: libFilter.sort, limit: libLimit
-    });
+    libPage = await client.getLibraryPage(libraryQuery());
   } catch (error) {
     showError(error);
   }
@@ -170,6 +205,17 @@ async function loadLibraryPage(): Promise<void> {
     again?.focus();
     again?.setSelectionRange(pos, pos);
   }
+  watchConversions();
+}
+
+/** While pictures of slides are being made, looks for them every few seconds. */
+function watchConversions(): void {
+  if (conversionTimer !== undefined || !libPage?.items.some(isConverting)) return;
+  conversionTimer = window.setTimeout(() => {
+    conversionTimer = undefined;
+    if (!active || view.name !== "library") return;
+    void client.getLibraryPage(libraryQuery()).then((page) => { libPage = page; render(); }, () => undefined).then(watchConversions);
+  }, 3000);
 }
 
 async function loadActive(): Promise<void> {
@@ -183,7 +229,18 @@ async function loadActive(): Promise<void> {
   render();
 }
 
+/** The page works without the names, so a refusal is not shown as an error. */
+async function loadCreatorNames(): Promise<void> {
+  try {
+    creatorNames = await client.getCreatorNames();
+  } catch {
+    creatorNames = {};
+  }
+  render();
+}
+
 function openLibrary(): void {
+  void loadCreatorNames();
   void ensureLibrary();
   void loadLibraryPage();
   void loadActive();
@@ -221,14 +278,32 @@ function itemById(id: string): LibraryItem | undefined {
   return library?.find((i) => i.id === id) ?? pipelines.flatMap((p) => p.playlist).find((i) => i.id === id);
 }
 
+/** The address of the page that is open; a feed is part of the feeds page. */
+export function rendererPath(): string {
+  return contentPath(view.name === "feed" ? "operate" : view.name);
+}
+
+/** Opens the page an address names. Call before the tab is shown. */
+export function openRendererPath(pathname: string): void {
+  const page = contentPageFromPath(pathname);
+  if (page) view = { name: page };
+}
+
+/** Loads what the open page shows. */
+function loadView(): void {
+  if (view.name === "library") openLibrary();
+  if (view.name === "usage") { if (!libPage) void loadLibraryPage(); void usageView.load(); }
+}
+
 function goto(next: View): void {
   view = next;
   lastSignature = "";
+  if (active) window.history.replaceState(null, "", rendererPath());
   if (next.name === "feed") {
     void syncSteps().then(() => render());
     void ensureLibrary();
   }
-  if (next.name === "library") openLibrary();
+  loadView();
   render();
   refreshFrames();
 }
@@ -282,9 +357,10 @@ function renderNav(): string {
   const tabs: Array<[string, string, boolean]> = [
     ["operate", "Operate", view.name === "operate" || view.name === "feed"],
     ["monitor", "Monitor", view.name === "monitor"],
-    ["library", "Library", view.name === "library"]
+    ["library", "Library", view.name === "library"],
+    ["usage", "Usage", view.name === "usage"]
   ];
-  return `<div class="flex gap-1.5">${tabs.map(([name, label, on]) =>
+  return `<div class="flex gap-1.5 flex-wrap">${tabs.map(([name, label, on]) =>
     `<button type="button" data-action="view" data-view="${name}" class="px-3 h-9 rounded-md font-label-sm text-[12px] uppercase font-bold ${on ? "bg-primary text-on-primary" : "bg-surface-container-highest text-on-surface-variant"}">${label}</button>`
   ).join("")}</div>`;
 }
@@ -489,15 +565,6 @@ const INPUT = "h-10 px-3 rounded-lg bg-surface-container-highest font-body-sm";
 const BTN = "h-10 px-3 rounded-lg bg-surface-container-highest font-label-md";
 const BTN_PRIMARY = "h-10 px-3 rounded-lg bg-primary text-on-primary font-label-md font-bold";
 
-function recordingSupportNow() {
-  if (typeof window === "undefined") return { ok: false, reason: "" };
-  return recordingSupport({
-    isSecureContext: window.isSecureContext,
-    hasGetUserMedia: !!navigator.mediaDevices?.getUserMedia,
-    hasMediaRecorder: typeof MediaRecorder !== "undefined"
-  });
-}
-
 function renderTypeChips(): string {
   const types = libPage?.types ?? [];
   const total = types.reduce((n, t) => n + t.count, 0);
@@ -527,8 +594,8 @@ function renderActiveFolder(): string {
   const rows = (a?.items ?? []).map(({ item, reason }) => `<li class="flex items-center gap-2 p-2 rounded-lg bg-surface-container">
       <span class="material-symbols-outlined text-on-surface-variant">${KIND_ICON[item.kind] ?? "article"}</span>
       <div class="flex-1 min-w-0"><div class="font-body-md truncate">${esc(item.title)}</div>
-        <div class="font-label-sm text-[11px] text-on-surface-variant">${esc(typeLabel(item.type ?? item.kind))}${item.useAt?.length ? ` · ${esc(item.useAt.join(", "))}` : ""}</div></div>
-      <span class="px-2 py-0.5 rounded-full bg-secondary-container font-label-sm text-[11px]">${esc(reasonLabel(reason))}</span>
+        <div class="font-label-sm text-[11px] text-on-surface-variant">${esc(typeLabel(item.type ?? defaultTypeOfKind(item)))}${item.useAt?.length ? ` · ${esc(item.useAt.join(", "))}` : ""}</div></div>
+      <span class="px-2 py-0.5 rounded-full bg-surface-container-highest font-label-sm text-[11px]">${esc(reasonLabel(reason))}</span>
       ${canRemoveFromActive(reason) ? `<button type="button" data-action="active-remove" data-id="${esc(item.id)}" aria-label="Remove ${esc(item.title)} from the active folder" class="h-9 w-9 rounded-md bg-surface-container-highest"><span class="material-symbols-outlined">close</span></button>` : ""}
     </li>`).join("");
   return `<section class="rounded-xl bg-surface-container-low border border-outline-variant/40 p-3 flex flex-col gap-2">
@@ -549,40 +616,6 @@ function renderActiveFolder(): string {
   </section>`;
 }
 
-function renderSoundSection(): string {
-  const support = recordingSupportNow();
-  const types = [...new Set(["sound", "tts", "song", ...(libPage?.standardTypes ?? [])])];
-  let capture: string;
-  if (soundSrc) {
-    capture = `<div class="flex flex-col gap-2">
-      <div class="font-label-sm">${soundSrc.recorded ? "Recording ready" : "File chosen"}: ${esc(soundSrc.filename)}</div>
-      <audio controls src="${esc(soundSrc.url)}" class="w-full" aria-label="Preview on this device"></audio>
-      <div class="font-label-sm text-[11px] text-on-surface-variant">The preview plays on this device only, not on the church speakers.</div>
-      <div class="flex gap-2 flex-wrap">
-        <input data-snd="title" value="${esc(soundForm.title)}" placeholder="Title" class="${INPUT} flex-1 min-w-[10rem]">
-        <input data-snd="type" value="${esc(soundForm.type)}" list="lib-types" placeholder="Type (default sound)" class="${INPUT} w-44">
-        <datalist id="lib-types">${types.map((t) => `<option value="${esc(t)}"></option>`).join("")}</datalist>
-        <input data-snd="useAt" value="${esc(soundForm.useAt)}" placeholder="Use date (optional), e.g. 2026-11-29" class="${INPUT} w-full">
-      </div>
-      <div class="flex gap-2"><button type="button" data-action="sound-save" class="${BTN_PRIMARY}">Save to library</button><button type="button" data-action="sound-discard" class="${BTN}">Discard</button></div>
-    </div>`;
-  } else if (rec) {
-    capture = `<div class="flex items-center gap-3"><span class="inline-block w-3 h-3 rounded-full bg-error animate-pulse" aria-hidden="true"></span>
-      <span class="font-body-md">Recording <span data-rec-elapsed>0:00</span></span>
-      <button type="button" data-action="rec-stop" class="${BTN_PRIMARY}">Stop</button></div>`;
-  } else {
-    capture = `<div class="flex gap-2 flex-wrap items-center">
-      <button type="button" data-action="rec-start" ${support.ok ? "" : "disabled"} class="${BTN} ${support.ok ? "" : "opacity-50"}"><span class="material-symbols-outlined align-middle">mic</span> Record sound</button>
-      <label class="${BTN} inline-flex items-center cursor-pointer"><span class="material-symbols-outlined align-middle mr-1">upload_file</span> Upload sound<input type="file" data-snd-file accept="audio/*,.wav,.mp3,.m4a,.aac,.ogg,.opus,.flac,.webm" class="sr-only"></label>
-      ${support.ok ? "" : `<div class="font-label-sm text-[11px] text-on-surface-variant w-full">${esc(support.reason)}</div>`}
-    </div>`;
-  }
-  return `<section class="rounded-xl bg-surface-container-low border border-outline-variant/40 p-3 flex flex-col gap-2">
-    <div class="font-label-md font-bold uppercase">Add sound</div>
-    <div class="font-label-sm text-[11px] text-on-surface-variant">Any format (wav, mp3, m4a, ogg, flac…); piprogram converts it. Adding a sound plays nothing.</div>
-    ${capture}</section>`;
-}
-
 function renderLibrary(): string {
   const page = libPage;
   if (!page) return `<div class="text-on-surface-variant">Loading library…</div>`;
@@ -590,8 +623,8 @@ function renderLibrary(): string {
   const pickedIds = new Set((activeFolder?.items ?? []).filter((a) => a.reason !== "date").map((a) => a.item.id));
   const inFolder = new Set((activeFolder?.items ?? []).map((a) => a.item.id));
   return `<div class="flex flex-col gap-3">
+    ${addPanel.render()}
     ${renderActiveFolder()}
-    ${renderSoundSection()}
     ${renderTypeChips()}
     ${renderHymnalChips()}
     <div class="flex gap-2 flex-wrap items-center">
@@ -604,22 +637,6 @@ function renderLibrary(): string {
     <div class="font-label-sm text-on-surface-variant">${page.total} item${page.total === 1 ? "" : "s"}</div>
     <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">${page.items.map((i) => renderItemCard(i, { lan, picked: pickedIds.has(i.id), inFolder: inFolder.has(i.id) })).join("") || `<li class="text-on-surface-variant font-body-sm">Nothing matches.</li>`}</ul>
     ${page.items.length < page.total ? `<button type="button" data-action="lib-more" class="${BTN} self-center">Show more (${page.total - page.items.length} left)</button>` : ""}
-    <section class="rounded-xl bg-surface-container-low border border-outline-variant/40 p-3 flex flex-col gap-2">
-      <div class="font-label-md font-bold uppercase">Add content</div>
-      <div class="flex gap-2 flex-wrap items-center">
-        <input data-new="use-at" placeholder="Use date (optional), e.g. 2026-11-22" class="h-10 px-3 rounded-lg bg-surface-container-highest font-body-sm w-full">
-        <div class="font-label-sm text-[11px] text-on-surface-variant w-full">Without a date the item is kept as a permanent asset.</div>
-        <input data-new="youtube" placeholder="YouTube link" class="h-10 px-3 rounded-lg bg-surface-container-highest font-body-sm flex-1 min-w-[12rem]">
-        <button type="button" data-action="add-youtube" class="${BTN}">Add video</button>
-      </div>
-      <div class="flex gap-2 flex-wrap items-start">
-        <select data-new="hymn-hymnal" aria-label="Hymnal" class="${INPUT}">${(page.hymnalList ?? [{ prefix: "VK", name: "Virsikirja" }, { prefix: "LV", name: "Lasten virsi" }]).map((h) => `<option value="${esc(h.prefix)}" title="${esc(h.name)}">${esc(h.prefix)} · ${esc(h.name.length > 24 ? h.name.slice(0, 22) + "…" : h.name)}</option>`).join("")}</select>
-        <input data-new="hymn-number" placeholder="Number" inputmode="numeric" class="h-10 w-24 px-3 rounded-lg bg-surface-container-highest font-body-sm">
-        <input data-new="hymn-title" placeholder="Hymn title" class="h-10 px-3 rounded-lg bg-surface-container-highest font-body-sm flex-1 min-w-[10rem]">
-        <textarea data-new="hymn-text" rows="3" placeholder="Stanzas (blank line between stanzas)" class="px-3 py-2 rounded-lg bg-surface-container-highest font-body-sm w-full"></textarea>
-        <button type="button" data-action="add-hymn" class="${BTN}">Add hymn</button>
-      </div>
-    </section>
   </div>`;
 }
 
@@ -645,6 +662,8 @@ function renderPreview(i: LibraryItem): string {
     case "image": return `<img loading="lazy" src="${esc(pv.url)}" alt="${esc(i.title)}" class="w-full max-h-56 object-contain rounded-md bg-surface-container-highest">`;
     case "hymn": return `<div class="max-h-48 overflow-auto rounded-md bg-surface-container-highest p-2 font-body-sm whitespace-pre-wrap">${pv.stanzas.map((st) => `<div class="mb-2"><span class="font-label-sm text-on-surface-variant">${esc(st.number)}.</span> ${esc(st.text)}</div>`).join("")}</div>`;
     case "youtube": return `<div class="rounded-md bg-surface-container-highest p-2 font-body-sm text-on-surface-variant">YouTube video${pv.url ? `: <span class="break-all">${esc(pv.url)}</span>` : ""}</div>`;
+    case "slides": return `<div class="flex gap-1.5 overflow-x-auto pb-1">${pv.pictures.map((url, n) => `<img loading="lazy" src="${esc(url)}" alt="Slide ${n + 1}" class="h-24 w-auto rounded-md bg-surface-container-highest shrink-0">`).join("")}</div>
+      <div class="font-label-sm text-[11px] text-on-surface-variant">${pv.count} slide${pv.count === 1 ? "" : "s"}</div>`;
     case "steps": return `<div class="rounded-md bg-surface-container-highest p-2 font-body-sm text-on-surface-variant">${pv.count} step${pv.count === 1 ? "" : "s"}</div>`;
     default: return "";
   }
@@ -656,24 +675,28 @@ function renderItemCard(i: LibraryItem, ctx: { lan: boolean; picked: boolean; in
   const canvaBusy = canva && canva.status && !["ready", "completed", "success", "failed", "idle"].includes(canva.status);
   const star = ctx.inFolder && !ctx.picked ? `<span class="material-symbols-outlined text-primary" title="In the active folder by date" aria-label="In the active folder by date">event_available</span>`
     : `<button type="button" data-action="${ctx.picked ? "active-remove" : "active-add"}" data-id="${esc(i.id)}" aria-pressed="${ctx.picked}" aria-label="${ctx.picked ? "Remove from" : "Add to"} the active folder" class="h-9 w-9 rounded-md bg-surface-container-highest"><span class="material-symbols-outlined ${ctx.picked ? "text-primary" : ""}">${ctx.picked ? "star" : "star_border"}</span></button>`;
-  const chip = "px-1.5 py-0.5 rounded-full bg-secondary-container";
+  const chip = "px-1.5 py-0.5 rounded-full bg-surface-container-highest";
   const hymnal = i.kind === "hymn" ? `<span class="${chip}" title="Hymnal">${esc(hymnalPrefixOf(i.hymn?.hymnNumber))}</span>` : "";
   const when = formatStamp(i.createdAt);
+  const note = slideNote(i);
+  const by = i.creator ? creatorNames[i.creator] : undefined;
   return `<li class="flex flex-col gap-2 p-3 rounded-xl bg-surface-container" data-card="${esc(i.id)}">
     <div class="flex items-start gap-2">
       <span class="material-symbols-outlined text-on-surface-variant">${KIND_ICON[i.kind] ?? "article"}</span>
       <div class="flex-1 min-w-0"><div class="font-body-md font-bold break-words">${esc(i.title)}</div>
-        <div class="flex flex-wrap gap-1 mt-0.5 font-label-sm text-[11px] text-on-surface-variant"><span class="${chip}">${esc(typeLabel(i.type ?? i.kind))}</span>${hymnal}${i.audio?.durationMs ? `<span>${esc(formatDuration(i.audio.durationMs))}</span>` : ""}${canvaBusy ? `<span class="text-amber-600">Canva ${esc(canva?.status)}…</span>` : ""}${canvaBad ? `<span class="text-error">Canva failed${canva?.error ? `: ${esc(canva.error)}` : ""}</span>` : ""}</div></div>
+        <div class="flex flex-wrap gap-1 mt-0.5 font-label-sm text-[11px] text-on-surface-variant"><span class="${chip}">${esc(typeLabel(i.type ?? defaultTypeOfKind(i)))}</span>${hymnal}${i.audio?.durationMs ? `<span>${esc(formatDuration(i.audio.durationMs))}</span>` : ""}${canvaBusy ? `<span class="text-amber-600">Canva ${esc(canva?.status)}…</span>` : ""}${canvaBad ? `<span class="text-error">Canva failed${canva?.error ? `: ${esc(canva.error)}` : ""}</span>` : ""}</div></div>
     </div>
     ${renderPreview(i)}
-    <div class="font-label-sm text-[11px] text-on-surface-variant">${when ? `${esc(originLabel(i))} ${esc(when)}` : ""}${i.useAt?.length ? `${when ? " · " : ""}Use ${esc(i.useAt.join(", "))}` : `${when ? " · " : ""}Permanent`}</div>
+    ${note ? `<div class="flex items-center gap-2 flex-wrap font-label-sm text-[11px] ${note.retry ? "text-error" : "text-on-surface-variant"}"><span role="status">${esc(note.text)}</span>${note.retry ? `<button type="button" data-action="slides-convert" data-id="${esc(i.id)}" class="h-9 px-2.5 rounded-md bg-surface-container-highest text-on-surface">Try again</button>` : ""}</div>` : ""}
+    <div class="font-label-sm text-[11px] text-on-surface-variant">${when ? `${esc(originLabel(i))} ${esc(when)}` : ""}${by ? ` by ${esc(by)}` : ""}${i.useAt?.length ? `${when ? " · " : ""}Use ${esc(i.useAt.join(", "))}` : `${when ? " · " : ""}Permanent`}</div>
     <div class="flex flex-col gap-1 font-label-sm text-[11px]">
-      <div class="flex flex-wrap items-center gap-1.5"><span class="text-on-surface-variant">Used on:</span>${(i.usedOn ?? []).length ? (i.usedOn ?? []).map((d) => `<span class="${chip} inline-flex items-center gap-1">${esc(d)}${ctx.lan ? `<button type="button" data-action="lib-used-remove" data-id="${esc(i.id)}" data-date="${esc(d)}" aria-label="Remove use on ${esc(d)} from ${esc(i.title)}" class="material-symbols-outlined text-[14px] leading-none">close</button>` : ""}</span>`).join("") : `<span class="text-on-surface-variant">not yet</span>`}</div>
-      ${ctx.lan ? `<div class="flex items-center gap-1.5"><input type="date" data-used-for="${esc(i.id)}" aria-label="New use date for ${esc(i.title)}" class="h-9 px-2 rounded-md bg-surface-container-highest"><button type="button" data-action="lib-used-add" data-id="${esc(i.id)}" class="h-9 px-2.5 rounded-md bg-surface-container-highest">Add use date</button></div>` : ""}
+      <div class="flex flex-wrap items-center gap-1.5"><span class="text-on-surface-variant">Marked as used:</span>${(i.usedOn ?? []).length ? (i.usedOn ?? []).map((d) => `<span class="${chip} inline-flex items-center gap-1">${esc(d)}${ctx.lan ? `<button type="button" data-action="lib-used-remove" data-id="${esc(i.id)}" data-date="${esc(d)}" aria-label="Remove use on ${esc(d)} from ${esc(i.title)}" class="material-symbols-outlined text-[14px] leading-none">close</button>` : ""}</span>`).join("") : `<span class="text-on-surface-variant">no days</span>`}</div>
+      ${ctx.lan ? `<div class="flex items-center gap-1.5"><input type="date" data-used-for="${esc(i.id)}" aria-label="New use date for ${esc(i.title)}" class="h-9 px-2 rounded-md bg-surface-container-highest"><button type="button" data-action="lib-used-add" data-id="${esc(i.id)}" class="h-9 px-2.5 rounded-md bg-surface-container-highest">Mark day</button></div>` : ""}
     </div>
     <div class="flex items-center gap-1.5 flex-wrap">
       <button type="button" data-action="item-edit" data-id="${esc(i.id)}" aria-label="Edit ${esc(i.title)}" class="h-9 px-2.5 rounded-md bg-surface-container-highest font-label-sm text-[12px] flex items-center gap-1"><span class="material-symbols-outlined text-[18px]">edit</span>Edit</button>
       ${star}
+      <button type="button" data-action="item-usage" data-id="${esc(i.id)}" aria-label="Usage of ${esc(i.title)}" class="h-9 px-2.5 rounded-md bg-surface-container-highest font-label-sm text-[12px] flex items-center gap-1"><span class="material-symbols-outlined text-[18px]">history</span>Usage</button>
       ${i.kind === "audio" ? "" : `<button type="button" data-action="lib-add" data-id="${esc(i.id)}" class="h-9 px-2.5 rounded-md bg-primary text-on-primary font-label-sm text-[12px]">Add</button>`}
       ${ctx.lan ? `<button type="button" data-action="lib-delete" data-id="${esc(i.id)}" aria-label="Delete ${esc(i.title)}" class="h-9 w-9 rounded-md bg-surface-container-highest ml-auto"><span class="material-symbols-outlined">delete</span></button>` : ""}
     </div>
@@ -745,8 +768,8 @@ function signature(): string {
   return JSON.stringify([
     view, pipelines.map((p) => [p.id, p.state, p.playbackState, p.fadeToBlack, p.activeItemId, p.currentStep, p.totalSteps, p.audioEnabled, p.audioArmedUntil, !!p.audioTrack, p.playlist.map((i) => i.id), p.orientation]),
     [...stepsByFeed.entries()].map(([k, v]) => [k, v.steps.length, v.currentStep]), stepsKey.size,
-    libPage?.items.map((i) => [i.id, i.title, i.type, i.useAt, i.createdAt]), libPage?.total, libPage?.types, libPage?.hymnals, activeFolder?.items.map((a) => [a.item.id, a.reason]),
-    activeDate, plpForm, editItem, soundSrc?.url, soundForm, rec ? 1 : 0, recordingSupportNow().ok,
+    libPage?.items.map((i) => [i.id, i.title, i.type, i.useAt, i.usedOn, i.createdAt, i.pptx?.conversion?.state, i.pptx?.pages?.length]), libPage?.total, libPage?.types, libPage?.hymnals, activeFolder?.items.map((a) => [a.item.id, a.reason]),
+    activeDate, plpForm, editItem, creatorNames, addPanel.signature(), view.name === "usage" ? usageView.signature() : 0,
     [...drafts.entries()], library?.length, saved?.map((s) => s.id), banner, notice, loadReport?.report.mode, dialog, generateState,
     libFilter, panelOpen, offline, publish, pipelines.some((p) => armSecondsLeft(p) > 0) ? mins : 0
   ]);
@@ -765,6 +788,7 @@ function render(force = false): void {
   if (view.name === "operate") body = renderOperate();
   else if (view.name === "monitor") body = renderMonitor();
   else if (view.name === "library") body = renderLibrary();
+  else if (view.name === "usage") body = usageView.render();
   else body = renderFocus(view.id);
   root.innerHTML = `<div class="flex flex-col gap-3">
     <div class="flex items-center justify-between gap-3 flex-wrap">${renderKillBar()}${renderNav()}</div>
@@ -809,6 +833,7 @@ function onClick(event: Event): void {
   const target = (event.target as HTMLElement).closest<HTMLElement>("[data-action]");
   if (!target) return;
   const action = target.dataset.action;
+  if (action && (addPanel.click(action, target) || usageView.click(action, target))) return;
   const id = (target.dataset.feed as FeedId | undefined) ?? (view.name === "feed" ? view.id : undefined);
 
   switch (action) {
@@ -827,7 +852,15 @@ function onClick(event: Event): void {
         try { return await client.audioDisarm(id); } catch { return stopped; } }, applyPipeline);
       break;
     case "dismiss-banner": banner = null; render(); break;
-    case "view": goto({ name: target.dataset.view as "operate" | "monitor" | "library" }); break;
+    case "view": goto({ name: target.dataset.view as "operate" | "monitor" | "library" | "usage" }); break;
+    case "item-usage": {
+      const it = page_item(target.dataset.id ?? "") ?? itemById(target.dataset.id ?? "");
+      if (it) { usageView.select({ id: it.id, title: it.title }); goto({ name: "usage" }); }
+      break;
+    }
+    case "slides-convert":
+      if (target.dataset.id) void act(() => client.convertSlides(target.dataset.id as string), () => { void loadLibraryPage(); });
+      break;
     case "open-feed": if (id) goto({ name: "feed", id }); break;
     case "ctl": if (id) control(id, target.dataset.ctl as "next" | "prev" | "play" | "pause"); break;
     case "ftb": if (id) { const p = feed(id); void act(() => client.ftb(id, !p?.fadeToBlack), applyPipeline); } break;
@@ -956,7 +989,7 @@ function onClick(event: Event): void {
       const itemId = target.dataset.id ?? "";
       const date = root?.querySelector<HTMLInputElement>(`[data-used-for="${CSS.escape(itemId)}"]`)?.value ?? "";
       if (!itemId) break;
-      if (!date) { banner = { title: "No date chosen", next: "Pick the day the item was used, then press Add use date." }; render(); break; }
+      if (!date) { banner = { title: "No date chosen", next: "Pick the day the item was used, then press Mark day." }; render(); break; }
       void act(() => client.addUsedOn(itemId, date), () => { library = null; void ensureLibrary(true); });
       break;
     }
@@ -991,10 +1024,6 @@ function onClick(event: Event): void {
       );
       break;
     }
-    case "rec-start": void startRecording(); break;
-    case "rec-stop": stopRecording(); break;
-    case "sound-discard": clearSound(); render(); break;
-    case "sound-save": saveSound(); break;
     case "lib-add": {
       const itemId = target.dataset.id ?? "";
       const t = libFilter.target;
@@ -1004,151 +1033,26 @@ function onClick(event: Event): void {
       render();
       break;
     }
-    case "add-youtube": {
-      const input = root?.querySelector<HTMLInputElement>("[data-new=youtube]");
-      const v = input?.value.trim();
-      if (v) withUseDate((useAt) => void act(async () => { const it = await client.addYoutube(v); if (useAt) await client.setUseAt(it.id, useAt); return it; }, () => { if (input) input.value = ""; void ensureLibrary(true); }));
-      break;
-    }
-    case "add-hymn": {
-      const q = (n: string) => root?.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-new=${n}]`);
-      const title = q("hymn-title")?.value.trim() || (q("hymn-number")?.value.trim() ? `Virsi ${q("hymn-number")?.value.trim()}` : "");
-      const text = q("hymn-text")?.value.trim() ?? "";
-      const number = composeHymnNumber((root?.querySelector<HTMLSelectElement>("[data-new=hymn-hymnal]")?.value) ?? "VK", q("hymn-number")?.value ?? "");
-      if (!title || !text) { banner = { title: "Hymn needs a title and text", next: "Fill in the title (or number) and paste the stanzas." }; render(); break; }
-      withUseDate((useAt) => void act(async () => { const it = await client.addHymn(title, number, text); if (useAt) await client.setUseAt(it.id, useAt); return it; }, () => { ["hymn-number", "hymn-title", "hymn-text"].forEach((n) => { const e = q(n); if (e) e.value = ""; }); void ensureLibrary(true); }));
-      break;
-    }
   }
 }
 
-/** Runs an add with its optional use date; with no date, asks first whether it is a permanent asset. */
-function withUseDate(run: (useAt: string) => void): void {
-  const useAt = root?.querySelector<HTMLInputElement>("[data-new=use-at]")?.value.trim() ?? "";
-  if (useAt) { run(useAt); return; }
-  pendingAdd = () => run("");
-  dialog = "permanent";
-  render();
-}
-
-/** Keeps what is typed in the sound and playlist forms, without rebuilding the page. */
 function page_item(id: string): LibraryItem | undefined {
   return libPage?.items.find((i) => i.id === id);
 }
 
+/** Keeps what is typed in the edit and playlist forms, without rebuilding the page. */
 function storeForm(t: HTMLElement): void {
   const el = t as HTMLInputElement;
   if (t.dataset.edit) { if (editItem) editItem[t.dataset.edit as "title" | "type"] = el.value; return; }
-  const snd = t.dataset.snd as "title" | "type" | "useAt" | undefined;
-  if (snd) soundForm[snd] = el.value;
   const plp = t.dataset.plp;
   if (plp === "name") plpForm.name = el.value;
   else if (plp === "orientation") plpForm.orientation = el.value;
   else if (plp === "includeAudio") plpForm.includeAudio = el.checked;
 }
 
-function clearSound(): void {
-  if (soundSrc) URL.revokeObjectURL(soundSrc.url);
-  soundSrc = null;
-  soundForm = { title: "", type: "", useAt: "" };
-}
-
-function setSound(blob: Blob, filename: string, mime: string, recorded: boolean): void {
-  clearSound();
-  soundSrc = { blob, filename, mime, recorded, url: URL.createObjectURL(blob) };
-  soundForm.title = recorded ? "" : titleFromFilename(filename);
-  lastSignature = "";
-  render(true);
-}
-
-async function startRecording(): Promise<void> {
-  const support = recordingSupportNow();
-  if (!support.ok) { banner = { title: "Cannot record here", next: support.reason ?? "" }; render(); return; }
-  let stream: MediaStream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  } catch {
-    banner = { title: "The microphone is not available", next: "Allow microphone access for this page in the browser, or upload a file instead." };
-    render();
-    return;
-  }
-  const mime = pickRecorderMime((m) => MediaRecorder.isTypeSupported(m)) ?? "";
-  let recorder: MediaRecorder;
-  try {
-    recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-  } catch {
-    stream.getTracks().forEach((tr) => tr.stop());
-    banner = { title: "Recording is not supported", next: "This browser cannot record in a usable format. Upload a file instead." };
-    render();
-    return;
-  }
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-  recorder.onstop = () => {
-    stream.getTracks().forEach((tr) => tr.stop());
-    if (rec) window.clearInterval(rec.tick);
-    rec = null;
-    const type = recorder.mimeType || mime || "audio/webm";
-    const blob = new Blob(chunks, { type });
-    if (!blob.size) { banner = { title: "Nothing was recorded", next: "Check the microphone and try again." }; render(); return; }
-    setSound(blob, recordingFilename(new Date(), type), type, true);
-  };
-  const startedAt = Date.now();
-  const tick = window.setInterval(() => {
-    const secs = Math.floor((Date.now() - startedAt) / 1000);
-    const el = root?.querySelector("[data-rec-elapsed]");
-    if (el) el.textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-    if (secs >= 15 * 60) stopRecording();
-  }, 500);
-  rec = { recorder, stream, chunks, startedAt, mime, tick };
-  recorder.start(1000);
-  lastSignature = "";
-  render(true);
-}
-
-function stopRecording(): void {
-  if (rec && rec.recorder.state !== "inactive") rec.recorder.stop();
-}
-
-function readBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read the file"));
-    reader.readAsDataURL(blob);
-  });
-}
-
-function saveSound(): void {
-  const src = soundSrc;
-  if (!src) return;
-  const go = (): void => {
-    void act(async () => {
-      const dataBase64 = await readBase64(src.blob);
-      const filename = /\.[a-z0-9]+$/i.test(src.filename) ? src.filename : `${src.filename}.${extensionForMime(src.mime)}`;
-      const type = normalizeType(soundForm.type);
-      return client.uploadSound({
-        filename, mimeType: src.mime, dataBase64, recorded: src.recorded,
-        ...(soundForm.title.trim() ? { title: soundForm.title.trim() } : {}),
-        ...(type ? { type } : {}), ...(soundForm.useAt.trim() ? { useAt: soundForm.useAt.trim() } : {})
-      });
-    }, (item) => {
-      clearSound();
-      notice = `Saved “${item.title}” to the library.`;
-      setTimeout(() => { notice = ""; render(); }, 4000);
-      library = null;
-      void ensureLibrary(true);
-      void loadActive();
-    });
-  };
-  if (soundForm.useAt.trim()) { go(); return; }
-  pendingAdd = go;
-  dialog = "permanent";
-  render();
-}
-
 function onChange(event: Event): void {
   const t = event.target as HTMLElement;
+  if (addPanel.field(t, "change") || usageView.field(t, "change")) return;
   if (t instanceof HTMLSelectElement && t.dataset.output !== undefined) {
     const id = t.dataset.output as FeedId;
     const aspect = t.value as Aspect;
@@ -1168,17 +1072,8 @@ function onChange(event: Event): void {
     t.value = "";
     return;
   }
-  if (t instanceof HTMLInputElement && t.dataset.sndFile !== undefined) {
-    const file = t.files?.[0];
-    t.value = "";
-    if (!file) return;
-    const problem = checkSoundFile(file);
-    if (problem) { banner = { title: "Cannot use this file", next: problem }; render(); return; }
-    setSound(file, file.name, file.type || "audio/mpeg", false);
-    return;
-  }
   const d = t.dataset;
-  if (d.snd || d.plp || d.edit) { storeForm(t); return; }
+  if (d.plp || d.edit) { storeForm(t); return; }
   if (d.active === "date" && t instanceof HTMLInputElement) { activeDate = t.value; void loadActive(); return; }
   const lib = d.lib;
   if (lib && (t instanceof HTMLInputElement || t instanceof HTMLSelectElement)) {
@@ -1192,8 +1087,9 @@ function onChange(event: Event): void {
 
 function onInput(event: Event): void {
   const t = event.target;
+  if (t instanceof HTMLElement && (addPanel.field(t, "input") || usageView.field(t, "input"))) return;
   if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) {
-    if (t.dataset.snd || t.dataset.plp || t.dataset.edit) { storeForm(t); return; }
+    if (t.dataset.plp || t.dataset.edit) { storeForm(t); return; }
   }
   if (t instanceof HTMLInputElement && t.dataset.lib === "text") {
     libFilter.text = t.value;
@@ -1221,10 +1117,19 @@ function onDragStart(event: DragEvent): void {
   event.dataTransfer?.setData("text/plain", String(dragIndex));
   if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
 }
+/** Files dragged from outside over the Library page. A drop anywhere on it counts, so a near miss does not open the file. */
+function droppingFiles(event: DragEvent): boolean {
+  return view.name === "library" && !!event.dataTransfer?.types.includes("Files");
+}
 function onDragOver(event: DragEvent): void {
-  if (dragIndex !== null) event.preventDefault();
+  if (dragIndex !== null || droppingFiles(event)) event.preventDefault();
 }
 function onDrop(event: DragEvent): void {
+  if (droppingFiles(event)) {
+    event.preventDefault();
+    addPanel.addFiles([...(event.dataTransfer?.files ?? [])]);
+    return;
+  }
   const li = (event.target as HTMLElement).closest<HTMLElement>("[data-drag]");
   const from = dragIndex;
   dragIndex = null;
@@ -1263,6 +1168,7 @@ export function setRendererTabActive(next: boolean): void {
   active = next;
   if (active) {
     lastSignature = "";
+    loadView();
     render();
     poller.start();
     frameTimer = window.setInterval(() => refreshFrames(), 3000);

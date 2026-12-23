@@ -1,10 +1,11 @@
 // Client for piprogram through the gateway (/api/v1/pipgm/*) and a small poller.
 // Writes need the gateway's own key; the browser only carries its session cookie.
 import type {
-  ActiveFolder, Aspect, ControlRequest, FeedId, LibraryItem, LibraryPage, LibraryQuery, LibraryStorage, LoadReport, Pipeline,
-  PlaylistDocument, PlaylistSummary, PublishState, SavedPlaylist, SoundUpload, StepsResponse
+  ActiveFolder, Aspect, ControlRequest, FeedId, FileUpload, LibraryItem, LibraryPage, LibraryQuery, LibraryStorage, LoadReport, Pipeline,
+  PlaylistDocument, PlaylistSummary, PublishState, SavedPlaylist, SoundUpload, StepsResponse, UsagePage, UsageQuery
 } from "./types.ts";
 import { itemsQueryString } from "./library.ts";
+import { usageQueryString } from "./usage.ts";
 
 export class PipgmError extends Error {
   status: number;
@@ -87,6 +88,15 @@ export function createPipgmClient(options: ClientOptions) {
         ...(u.title ? { title: u.title } : {}), ...(u.type ? { type: u.type } : {}),
         ...(u.useAt ? { useAt: u.useAt } : {}), ...(u.recorded ? { recorded: true } : {})
       }),
+    uploadPicture: (kind: "image" | "video", u: FileUpload & { mimeType: string }) => call<LibraryItem>("POST", "/items/media", { kind, ...u }),
+    /** PowerPoint, OpenDocument or PDF. The answer comes at once; pictures of the slides are made after it. */
+    uploadSlides: (u: FileUpload) => call<LibraryItem>("POST", "/items/pptx", u),
+    convertSlides: (itemId: string) => call<LibraryItem>("POST", `/items/${enc(itemId)}/slides/convert`, {}),
+    getUsage: (query: UsageQuery) => call<UsagePage>("GET", `/usage${usageQueryString(query)}`),
+    /** Names of the people who added items, by creator id. Comes from Tunnus; keep it in memory only. */
+    async getCreatorNames(): Promise<Record<string, string>> {
+      return (await call<{ names: Record<string, string> }>("POST", "/creators/names", {})).names;
+    },
     updateItem: (itemId: string, patch: { title?: string; type?: string | null }) => call<LibraryItem>("PATCH", `/items/${enc(itemId)}`, patch),
     /** Records a day the item was used. LAN only on the gateway for writes. */
     addUsedOn: (itemId: string, date: string) => call<LibraryItem>("POST", `/items/${enc(itemId)}/used-on`, { date }),
