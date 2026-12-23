@@ -109,12 +109,11 @@ Nginx directs incoming requests based on path and port:
 
 | Route / Port | Upstream Destination | Protocol | Purpose & Configuration Notes |
 |---|---|---|---|
-| `/` | `root /var/www/picontrol/ui/dist` | Static File | Single-Page Application (`try_files $uri $uri/ /index.html`) |
+| `/` | `root /var/www/picontrol/ui/dist` | Static File | Single-Page Application (`try_files $uri $uri/ /index.html`). Every page has its own address (`/outputs`, `/content`, `/library`, `/usage`, `/sound`, …; `/pipgm` opens `/content`), so do not proxy those paths |
 | `/assets/` | `root /var/www/picontrol/ui/dist/assets` | Static File | Immutable 1-year browser caching for hashed bundles |
 | `/api/` | `http://127.0.0.1:3000` | HTTP/REST | Routes all control commands to `pigateway` |
 | `/api/v1/events` | `http://127.0.0.1:3000` | SSE Stream | **Buffering off** (`proxy_buffering off`), persistent keepalive, 24h timeout |
 | `/multiview` | `http://127.0.0.1:3000` | HTTP | Gateway multiview telemetry endpoint |
-| `/pipgm` | `http://127.0.0.1:3000` | HTTP | Gateway PGM rendering endpoint |
 | `/mcp` | `http://127.0.0.1:3600` | HTTP / SSE | Routes MCP tool calls & resources to `picontrol-mcp`, forwards `Authorization: Bearer` |
 | `/canva/` (or `:8443`) | `http://127.0.0.1:3103` | HTTP / HTTPS | Reverse proxy for `canva-pieco-app` slide builder application |
 

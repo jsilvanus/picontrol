@@ -6,6 +6,10 @@ import {
   ASPECT_CHOICES, frameRatio
 } from "../ui/src/pipgm/logic.ts";
 import { createPipgmClient, createPoller, PipgmError } from "../ui/src/pipgm/api.ts";
+import { checkUpload, detectKind, MAX_FILE_BYTES, mimeOf } from "../ui/src/pipgm/uploads.ts";
+import { byDay, lastDays, usageLength, usageQueryString, usageText, usedFor } from "../ui/src/pipgm/usage.ts";
+import { isConverting, previewOf as previewOfItem, slideNote } from "../ui/src/pipgm/library.ts";
+import { contentPageFromPath, contentPath, tabFromPath, tabPath } from "../ui/src/page-address.ts";
 
 const row = (itemId, itemIndex, stepIndex, isActive = false) => ({
   itemId, itemIndex, itemTitle: itemId, itemKind: "pptx", stepIndex, label: `s${stepIndex}`, thumbnailUrl: null, isActive
@@ -174,7 +178,7 @@ test("run page: id from the path, auto-run only on the LAN for a fresh single-us
 // ---- typed library, sound upload, active folder ----------------------------
 import {
   itemsQueryString, toggleType, presetRange, recordingSupport, pickRecorderMime, extensionForMime, titleFromFilename,
-  checkSoundFile, normalizeType, canRemoveFromActive, reasonLabel, typeLabel, MAX_SOUND_BYTES
+  normalizeType, canRemoveFromActive, reasonLabel, typeLabel, MAX_SOUND_BYTES
 } from "../ui/src/pipgm/library.ts";
 
 test("items query string carries types, dates, sort and paging", () => {
@@ -212,12 +216,7 @@ test("recorder mime preference and file naming", () => {
   assert.equal(titleFromFilename("Aamen_jingle.final.mp3"), "Aamen jingle.final");
 });
 
-test("sound file check and type normalisation", () => {
-  assert.equal(checkSoundFile({ name: "a.mp3", type: "audio/mpeg", size: 10 }), null);
-  assert.equal(checkSoundFile({ name: "a.flac", type: "", size: 10 }), null);
-  assert.ok(checkSoundFile({ name: "a.pdf", type: "application/pdf", size: 10 }));
-  assert.ok(checkSoundFile({ name: "a.mp3", type: "audio/mpeg", size: MAX_SOUND_BYTES + 1 }));
-  assert.ok(checkSoundFile({ name: "a.mp3", type: "audio/mpeg", size: 0 }));
+test("type normalisation", () => {
   assert.equal(normalizeType(" Jingle Pack! "), "jingle-pack");
   assert.equal(normalizeType("  "), undefined);
 });
@@ -335,4 +334,68 @@ test("frame ratio follows the real size, falling back to orientation", () => {
   assert.equal(frameRatio({ resolution: { width: 1200, height: 1920 }, orientation: "portrait" }), "1200 / 1920");
   assert.equal(frameRatio({ resolution: undefined, orientation: "portrait" }), "9 / 16");
   assert.equal(frameRatio({ resolution: undefined, orientation: "landscape" }), "16 / 9");
+});
+
+test("the kind of an added file is found from its name and type, and problems are told in plain words", () => {
+  const file = (name, type = "", size = 1000) => ({ name, type, size });
+  assert.equal(detectKind(file("Joulu.PPTX")), "slides");
+  assert.equal(detectKind(file("ohjelma.pdf", "application/pdf")), "slides");
+  assert.equal(detectKind(file("kello.mp3")), "sound");
+  assert.equal(detectKind(file("puhe.webm", "audio/webm")), "sound");
+  assert.equal(detectKind(file("leike.webm", "video/webm")), "video");
+  assert.equal(detectKind(file("kuva.jpeg")), "image");
+  assert.equal(detectKind(file("notes.docx")), null);
+  assert.equal(mimeOf(file("leike.mov")), "video/quicktime");
+  assert.deepEqual(checkUpload(file("a.pptx")), { kind: "slides" });
+  assert.match(checkUpload(file("a.heic", "image/heic")).problem, /JPEG/);
+  assert.match(checkUpload(file("a.mp4", "video/mp4", 36 * 1048576)).problem, /36 MB.*35 MB.*YouTube/);
+  assert.match(checkUpload(file("a.pdf", "", 0)).problem, /empty/);
+  assert.ok("problem" in checkUpload(file("a.mp3", "audio/mpeg", MAX_SOUND_BYTES + 1)));
+  // base64 of the largest file must fit in the 50 MB body the page, the gateway and piprogram accept
+  assert.ok((MAX_FILE_BYTES * 4) / 3 + 4096 < 50 * 1048576);
+});
+
+test("usage: query string, lengths, texts and days", () => {
+  assert.equal(usageQueryString({}), "");
+  assert.equal(usageQueryString({ text: " enkeli ", type: "hymn", feed: "PiPGM1", from: "2026-12-01", minSeconds: 5, limit: 100 }),
+    "?q=enkeli&type=hymn&feed=PiPGM1&from=2026-12-01&minSeconds=5&limit=100");
+  assert.deepEqual(lastDays(7, new Date(2026, 11, 24, 12)), { from: "2026-12-18", to: "2026-12-24" });
+  assert.deepEqual([4, 200, 1200, 3600, 3900].map(usedFor), ["4 s", "3 min 20 s", "20 min", "1 h", "1 h 5 min"]);
+  assert.equal(usageText({ mode: "shown", feed: "PiPGM2" }), "Shown on PiPGM 2");
+  assert.equal(usageText({ mode: "marked", feed: null }), "Marked by hand");
+  assert.equal(usageLength({ mode: "shown", seconds: 9, endedAt: null }), "on now");
+  assert.equal(usageLength({ mode: "shown", seconds: null, endedAt: null, interrupted: true }), "end not known");
+  assert.deepEqual(byDay([{ day: "b", n: 1 }, { day: "b", n: 2 }, { day: "a", n: 3 }]).map((d) => [d.day, d.entries.length]), [["b", 2], ["a", 1]]);
+});
+
+test("slide files show their pictures, and why they are missing", () => {
+  const item = (pptx) => ({ id: "p", title: "p", kind: "pptx", pptx });
+  assert.deepEqual(previewOfItem(item({ pages: [{ pageNumber: 1, assetUrl: "/a" }] }), (p) => `x${p}`), { kind: "slides", pictures: ["x/a"], count: 1 });
+  assert.equal(isConverting(item({ conversion: { state: "queued" } })), true);
+  assert.equal(slideNote(item({ conversion: { state: "done" } })), null);
+  assert.equal(slideNote(item({ conversion: { state: "converting" } })).retry, false);
+  assert.match(slideNote(item({ conversion: { state: "failed", error: "no slides" } })).text, /no slides/);
+  assert.match(slideNote(item({ conversion: { state: "unavailable" } })).text, /not installed/);
+});
+
+test("every page has an address that opens it again, also under a subpath, and the old ones still work", () => {
+  for (const tab of ["outputs", "inputs", "cameras", "youtube", "voice", "radio", "renderer", "sound", "rules", "status"]) assert.equal(tabFromPath(tabPath(tab)), tab);
+  for (const page of ["operate", "monitor", "library", "usage"]) {
+    assert.equal(contentPageFromPath(contentPath(page)), page);
+    assert.equal(tabFromPath(contentPath(page)), "renderer");
+  }
+  assert.equal(tabFromPath("/pipgm"), "renderer");
+  assert.equal(tabFromPath("/control/library/"), "renderer");
+  assert.equal(tabFromPath("/"), null);
+  assert.equal(tabFromPath("/run/1234"), null);
+});
+
+test("client: slides, usage and creator names go to their routes", async () => {
+  const calls = [];
+  const c = createPipgmClient({ resolve: (p) => p, fetch: async (url, init) => { calls.push(`${init.method} ${url}`); return new Response(JSON.stringify({ names: { u: "Maija" } }), { status: 200 }); } });
+  await c.uploadSlides({ filename: "a.pptx", dataBase64: "AA" });
+  await c.convertSlides("p 1");
+  await c.getUsage({ itemId: "p" });
+  assert.deepEqual(await c.getCreatorNames(), { u: "Maija" });
+  assert.deepEqual(calls, ["POST /api/v1/pipgm/items/pptx", "POST /api/v1/pipgm/items/p%201/slides/convert", "GET /api/v1/pipgm/usage?itemId=p", "POST /api/v1/pipgm/creators/names"]);
 });

@@ -27,6 +27,8 @@ export interface LibraryItem {
   /** Library type (sound, tts, hymn, song, image, video, slides, canva or a custom name). */
   type?: string;
   createdAt?: string;
+  /** Random id of the person who added the item; see getCreatorNames. */
+  creator?: string;
   audio?: { origin?: string; durationMs?: number; filename?: string; mimeType?: string; assetUrl?: string };
   image?: { filename?: string; mimeType?: string; assetUrl?: string; caption?: string };
   video?: { filename?: string; mimeType?: string; assetUrl?: string; durationMs?: number };
@@ -37,6 +39,12 @@ export interface LibraryItem {
   steps?: StepDescriptor[];
   hymn?: { hymnNumber: string; title: string; stanzas?: Array<{ stanzaNumber: string; lines: string[]; refrain?: boolean }> };
   canva?: { exportJob?: { status?: string; error?: string | null } };
+  pptx?: {
+    filename?: string;
+    pages?: Array<{ pageNumber: number; assetUrl: string }>;
+    /** Making pictures of the slides; `unavailable` = the converter is not installed on the Pi. */
+    conversion?: { state: "queued" | "converting" | "done" | "failed" | "unavailable"; error?: string };
+  };
 }
 
 export interface Pipeline {
@@ -196,4 +204,45 @@ export interface PublishState {
   rtspBase: string | null;
   audio: boolean;
   running: boolean;
+}
+
+export interface FileUpload {
+  filename: string;
+  dataBase64: string;
+  title?: string;
+  type?: string;
+  useAt?: string;
+}
+
+export interface UsageQuery {
+  itemId?: string;
+  text?: string;
+  type?: string;
+  feed?: string;
+  from?: string;
+  to?: string;
+  minSeconds?: number;
+  limit?: number;
+}
+
+/** One use of an item: on a feed's picture, as a sound, or a day marked by hand. */
+export interface UsageEntry {
+  id: string;
+  itemId: string;
+  title: string;
+  type: string;
+  mode: "shown" | "played" | "marked";
+  /** PiPGM1-3, "speaker", or null for a day marked by hand. */
+  feed: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  seconds: number | null;
+  interrupted?: boolean;
+  day: string;
+}
+
+export interface UsagePage {
+  entries: UsageEntry[];
+  total: number;
+  items: Array<{ itemId: string; title: string; type: string; count: number; days: number; seconds: number; lastAt: string }>;
 }

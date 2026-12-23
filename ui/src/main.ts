@@ -5,7 +5,8 @@ import { bindBackdropDismiss } from "./dialog-dismiss";
 import { initQuickOptions } from "./quick-options";
 import { initCompositeTab, setCompositeContext } from "./composite-tab";
 import { initVoiceTab, setVoiceTabActive } from "./voice-tab";
-import { initRendererTab, setRendererTabActive } from "./renderer-tab";
+import { initRendererTab, openRendererPath, rendererPath, setRendererTabActive } from "./renderer-tab";
+import { tabFromPath, tabPath } from "./page-address";
 import { initYoutubeTab, setYoutubeTabActive, submitAdHocBroadcast, executeStopBroadcast } from "./youtube-tab";
 import { initTallyTab, setTallyTabActive, sendDirectorCue } from "./tally-tab";
 import { initRadioTab, setRadioTabActive } from "./radio-tab";
@@ -382,12 +383,7 @@ export function applyEcosystemVisibility(eco: EcosystemStatus): void {
     }
   }
 
-  // 4. If current tab is inactive and not outputs, fall back to outputs
-  if (activeTab !== "outputs" && !eco.inUseTabs.includes(activeTab)) {
-    switchTab("outputs", true);
-    showToast(`Navigated to Outputs (${activeTab} is currently not in use)`);
-  }
-
+  // The open page stays open when its service is idle or down: its address must work, and the page itself tells the state.
   if (activeTab === "status") renderStatusTab(latestEcosystem, serverModules);
 }
 
@@ -515,21 +511,7 @@ function switchTab(tab: FrontendTabId, pushUrl = true): void {
   if (tab === "status") renderStatusTab(latestEcosystem, serverModules);
 
   if (pushUrl && window.history && window.history.replaceState) {
-    const pathMap: Record<FrontendTabId, string> = {
-      outputs: "/outputs",
-      inputs: "/inputs",
-      cameras: "/cameras",
-      youtube: "/youtube",
-      tally: "/tally",
-      voice: "/voice",
-      radio: "/radio",
-      renderer: "/pipgm",
-      sound: "/sound",
-      timer: "/timer",
-      rules: "/rules",
-      status: "/status"
-    };
-    window.history.replaceState(null, "", pathMap[tab]);
+    window.history.replaceState(null, "", tab === "renderer" ? rendererPath() : tabPath(tab));
   }
 }
 
@@ -2640,14 +2622,6 @@ async function fetchInitialFromApiIfNeeded(): Promise<void> {
     return;
   }
 
-  // Determine tab from pathname if opened directly via Vite dev server
-  const p = window.location.pathname;
-  if (p.startsWith("/inputs")) activeTab = "inputs";
-  else if (p.startsWith("/cameras")) activeTab = "cameras";
-  else if (p.startsWith("/pipgm") || p.startsWith("/renderer")) activeTab = "renderer";
-  else if (p.startsWith("/voice")) activeTab = "voice";
-  else activeTab = "outputs";
-
   const [srcRes, outRes, fxRes, camRes, matRes, rtspRes] = await Promise.all([
     fetch("/api/v1/sources?includeHidden=true").catch(() => null),
     fetch("/api/v1/outputs").catch(() => null),
@@ -3408,7 +3382,10 @@ async function bootstrap(): Promise<void> {
   serverModules = await fetchServerModules(uiBase);
   applyModuleVisibility(serverModules, isOutsideLan);
 
-  // If activeTab is now hidden by module toggles, switch to the first visible tab
+  // The address names the page to open. When module toggles hide that page, the first visible one opens.
+  activeTab = tabFromPath(window.location.pathname) ?? "outputs";
+  if (activeTab === "timer" || activeTab === "tally") activeTab = "rules";
+  openRendererPath(window.location.pathname);
   const activeTabPanel = document.getElementById(`tab-${activeTab}`);
   if (activeTabPanel && activeTabPanel.style.display === "none") {
     const candidateTabs: FrontendTabId[] = ["outputs", "sound", "inputs", "cameras", "youtube", "voice", "radio", "renderer", "rules", "status"];
@@ -3416,7 +3393,7 @@ async function bootstrap(): Promise<void> {
       const p = document.getElementById(`tab-${t}`);
       return p && p.style.display !== "none";
     });
-    if (firstEnabled) switchTab(firstEnabled, false);
+    if (firstEnabled) activeTab = firstEnabled;
   }
   bindDialogBackdropDismiss("auth-modal-overlay");
   bindDialogBackdropDismiss("mediamtx-modal-overlay");
