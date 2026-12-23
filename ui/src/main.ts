@@ -1865,24 +1865,83 @@ function loadHlsJs(): Promise<unknown> {
   });
 }
 
+/** Shows a short line over the preview box instead of a silent black picture; removed when video plays again. */
+function setRelayPreviewMessage(box: HTMLElement, text: string | null): void {
+  let msg = box.querySelector<HTMLElement>(".relay-preview-msg");
+  if (text === null) {
+    msg?.remove();
+    return;
+  }
+  if (!msg) {
+    msg = document.createElement("div");
+    msg.className = "relay-preview-msg absolute inset-0 flex items-center justify-center text-center text-[12px] text-white/80 bg-black/50 px-3";
+    msg.setAttribute("role", "status");
+    box.appendChild(msg);
+  }
+  msg.textContent = text;
+}
+
+/**
+ * Plays the relay's HLS preview. The relay is slow from outside, and MediaMTX keeps only the last few seconds of
+ * segments, so a player that starts behind asks for segments that are already gone (404). This player starts at the
+ * newest segment, reloads the playlist when a segment is missing, and retries a fatal error, showing a message meanwhile.
+ */
 async function playRelayPreview(box: HTMLElement, video: HTMLVideoElement, src: string): Promise<void> {
   try {
     if (video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = src;
+      video.addEventListener("playing", () => setRelayPreviewMessage(box, null));
+      video.addEventListener("waiting", () => setRelayPreviewMessage(box, "Picture is catching up…"));
     } else {
-      type HlsCtor = { isSupported(): boolean; new (cfg: object): { loadSource(url: string): void; attachMedia(el: HTMLVideoElement): void; destroy(): void } };
+      type HlsEvent = { fatal?: boolean; details?: string; type?: string; response?: { code?: number } };
+      type HlsCtor = { isSupported(): boolean; new (cfg: object): HlsInstance };
+      type HlsInstance = {
+        loadSource(url: string): void;
+        attachMedia(el: HTMLVideoElement): void;
+        destroy(): void;
+        startLoad(startPosition?: number): void;
+        on(event: string, handler: (event: string, data: HlsEvent) => void): void;
+      };
       const Hls = (await loadHlsJs()) as HlsCtor;
       if (!Hls.isSupported() || !box.contains(video)) return;
       // The relay is another origin: the login cookie goes only with credentialed requests, for playlist and segments.
       video.crossOrigin = "use-credentials";
-      const hls = new Hls({ lowLatencyMode: true, xhrSetup: (xhr: XMLHttpRequest) => { xhr.withCredentials = true; } });
+      // Keep low-latency mode: MediaMTX serves its low-latency playlist (parts), and a player without it fetches no
+      // video pieces. Start at the live edge, and jump forward when the preview falls too far behind.
+      const hls: HlsInstance = new Hls({
+        lowLatencyMode: true,
+        startPosition: -1,
+        liveSyncDurationCount: 3,
+        liveMaxLatencyDurationCount: 8,
+        maxBufferLength: 6,
+        xhrSetup: (xhr: XMLHttpRequest) => { xhr.withCredentials = true; }
+      });
+      hls.on("hlsError", (_event, data) => {
+        if (!box.contains(video)) return;
+        // A segment that MediaMTX already dropped: say so, and let the player move on to the next live piece. (A forced
+        // reload per 404 made more requests on the slow link and did not play better in the test.)
+        if (data.details === "fragLoadError" && data.response?.code === 404) {
+          setRelayPreviewMessage(box, "Picture is catching up…");
+          return;
+        }
+        if (data.fatal) {
+          // Anything else fatal: drop this player and start again after a short pause, with a message meanwhile.
+          setRelayPreviewMessage(box, "Picture paused. Reconnecting…");
+          hls.destroy();
+          relayHlsByBox.delete(box);
+          setTimeout(() => {
+            if (box.contains(video)) void playRelayPreview(box, video, src);
+          }, 3000);
+        }
+      });
+      hls.on("hlsFragBuffered", () => setRelayPreviewMessage(box, null));
       hls.loadSource(src);
       hls.attachMedia(video);
       relayHlsByBox.set(box, hls);
     }
     void video.play().catch(() => undefined);
   } catch {
-    // No picture: the box keeps its black background. The header light still shows the stream state.
+    setRelayPreviewMessage(box, "No picture from the camera right now.");
   }
 }
 
