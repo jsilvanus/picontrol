@@ -1906,13 +1906,13 @@ async function playRelayPreview(box: HTMLElement, video: HTMLVideoElement, src: 
       if (!Hls.isSupported() || !box.contains(video)) return;
       // The relay is another origin: the login cookie goes only with credentialed requests, for playlist and segments.
       video.crossOrigin = "use-credentials";
-      // No low-latency parts: they add requests the relay cannot keep up with. Start three segments behind the live
-      // edge and allow a small buffer, so a slow phone catches up instead of falling further behind.
+      // Keep low-latency mode: MediaMTX serves its low-latency playlist (parts), and a player without it fetches no
+      // video pieces. Start at the live edge, and jump forward when the preview falls too far behind.
       const hls: HlsInstance = new Hls({
-        lowLatencyMode: false,
+        lowLatencyMode: true,
         startPosition: -1,
         liveSyncDurationCount: 3,
-        liveMaxLatencyDurationCount: 6,
+        liveMaxLatencyDurationCount: 8,
         maxBufferLength: 6,
         xhrSetup: (xhr: XMLHttpRequest) => { xhr.withCredentials = true; }
       });
