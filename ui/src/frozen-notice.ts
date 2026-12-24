@@ -68,6 +68,8 @@ export function explainFrozen(label: string, health: CameraHealthView): string {
       return `${head} A broadcast is live, so picam will not cut its power. Decide whether to cut it.${cutLine}`;
     case "limit":
       return `${head} Picam has already cut this camera ${auto.cuts} time(s) without a stable recovery and has stopped. A person must decide.${cutLine}`;
+    case "on-air":
+      return `${head} The picture may be on air, so picam will not cut its power. Decide whether to cut it.${cutLine}`;
     case "wide-outage":
       return `${head} Several cameras froze at once, which may be a switch or network problem. Picam makes no automatic cut.${cutLine}`;
     default:
