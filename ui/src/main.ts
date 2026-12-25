@@ -2942,7 +2942,13 @@ function connectSse(): void {
     if (sseDot) sseDot.className = "w-2 h-2 rounded-full bg-error";
     if (sseText) sseText.textContent = "RECONNECTING";
     // The stream may have dropped because the login ended (gateway restart, expiry): ask for it again.
-    if (activeUiBase !== null) void ensureUiSession(activeUiBase);
+    // Only a 401 counts: a network blip must not lock a page whose login is still good.
+    const base = activeUiBase;
+    if (base !== null) {
+      void originalFetch(`${base}/ui/api/session`, { credentials: "include" })
+        .then((res) => { if (res.status === 401) void ensureUiSession(base); })
+        .catch(() => {});
+    }
   });
 }
 
