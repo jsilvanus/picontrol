@@ -2,6 +2,20 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Signed out: nothing of the app is shown, only the sign-in dialog (and its messages). */
+body.signed-out {
+  visibility: hidden;
+}
+body.signed-out #auth-modal-overlay,
+body.signed-out #toast {
+  visibility: visible;
+}
+
+/* A PIN field that hides its digits without being a password field, so browsers do not offer to save it. */
+.masked-digits {
+  -webkit-text-security: disc;
+}
+
 .material-symbols-outlined {
   font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 20;
   user-select: none;

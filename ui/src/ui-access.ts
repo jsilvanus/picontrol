@@ -192,9 +192,12 @@ let activeSessionPromise: Promise<UiSessionInfo | null> | null = null;
 /** Resolves once a session exists; invokes the pin prompt modal until then. */
 export async function ensureUiSession(base: string): Promise<UiSessionInfo | null> {
   // Same-origin (LAN) pages have an empty base too: they still read the session, so a Tunnus or PIN login shows.
+  // Only "there is no login endpoint here" (404) opens a same-origin page without a session.
+  let noLoginHere = false;
   const check = async (): Promise<UiSessionInfo | null> => {
     try {
       const res = await fetch(`${base}/ui/api/session`, { credentials: "include" });
+      noLoginHere = res.status === 404;
       return res.ok ? normalizeUiSession(await res.json()) : null;
     } catch {
       return null;
@@ -202,12 +205,14 @@ export async function ensureUiSession(base: string): Promise<UiSessionInfo | nul
   };
   const existing = await check();
   if (existing) return existing;
-  // No base and no session: an open LAN page, nothing to log in to here.
-  if (!base) return { role: "local" };
+  // Anything else (401, a gateway error, no network) keeps the page locked until there is a session. An empty
+  // base is the LAN listener, or the relay that nginx routes outside clients to: both want a login.
+  if (!base && noLoginHere) return { role: "local" };
   if (activeSessionPromise) return activeSessionPromise;
 
   if (pinPromptHandler) {
-    activeSessionPromise = pinPromptHandler(base, true).finally(() => {
+    // Read the session again after the login: it says which listener answered (LAN or relay).
+    activeSessionPromise = pinPromptHandler(base, true).then(async (login) => (await check()) ?? login).finally(() => {
       activeSessionPromise = null;
     });
     return activeSessionPromise;

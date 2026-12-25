@@ -16,6 +16,20 @@ import type {
 // pimatrix JSON API; the server only supplies data, never HTML.
 
 const base = resolveApiBase();
+
+/** Without a session this page is not shown: sign-in happens on the app's front page, which sends the user back. */
+async function requireSession(): Promise<void> {
+  try {
+    const res = await fetch(`${base}/ui/api/session`, { credentials: "include" });
+    // 404: no login endpoint here (served by pimatrix itself).
+    if (res.ok || res.status === 404) return;
+  } catch {
+    // Unreachable: treated as signed out.
+  }
+  document.body.style.visibility = "hidden";
+  window.location.replace("/?next=%2Fmultiview.html");
+}
+void requireSession();
 const api = new PiMatrixApi(base);
 const effects = new Map<string, EffectsPipeline>();
 let snapshot: MultiviewSnapshot | null = null;
@@ -131,6 +145,7 @@ api.subscribe(
       void resync();
     } else {
       setIndicator(false);
+      void requireSession();
     }
   }
 );

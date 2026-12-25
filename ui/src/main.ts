@@ -31,6 +31,7 @@ import { isOutsideLan, resolveApiUrl, resolveGatewayBaseUrl, setOutsideLan, setR
 import { currentRunId, openRunPage } from "./run-page";
 import { renderStatusTab, setStatusTabActive, refreshStatusTelemetry } from "./status-tab";
 import { startFrozenNotice } from "./frozen-notice";
+import { refusedCommandText } from "./command-error";
 import { applyModuleVisibility, fetchServerModules, chooseUiBackend, ensureUiSession, installCredentialedFetch, registerPinPromptHandler, type UiSessionInfo } from "./ui-access";
 
 // Global Fetch Interceptor for Gateway URL Routing & Authentication
@@ -66,7 +67,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (response.status === 401) {
     const urlStr = typeof target === "string" ? target : target instanceof URL ? target.href : target.url;
     if (!urlStr.includes("/api/v1/auth/verify")) {
-      if (activeUiBase && !urlStr.includes("/ui/api/")) {
+      // An empty base is a real base (same origin), so only "not picked yet" skips the prompt.
+      if (activeUiBase !== null && !urlStr.includes("/ui/api/")) {
         void ensureUiSession(activeUiBase);
       }
     }
@@ -1211,7 +1213,7 @@ async function recallCamPreset(camId: "cam1" | "cam2", presetId: number): Promis
       showToast(`Recalled ${camId.toUpperCase()} Preset ${presetId}`);
       await refreshCamera(camId);
     } else {
-      showToast("Failed to recall preset");
+      showToast(await refusedCommandText(res, "Failed to recall preset"));
     }
   } catch {
     showToast("Failed to recall preset");
@@ -2302,7 +2304,7 @@ function updateThumbToggleUi(): void {
 async function captureAndSaveThumbnailForPreset(
   camId: "cam1" | "cam2",
   presetId: number
-): Promise<void> {
+): Promise<boolean> {
   const cam = camerasMap.get(camId);
   const pos = cam?.position ?? { pan: 0, tilt: 0, zoom: 0 };
   const name = getPresetName(camId, presetId);
@@ -2319,6 +2321,9 @@ async function captureAndSaveThumbnailForPreset(
       if (data.camera) {
         camerasMap.set(camId, data.camera);
       }
+    } else {
+      showToast(await refusedCommandText(res, "Failed to save thumbnail"));
+      return false;
     }
   } catch {
     // Fallback local update
@@ -2334,6 +2339,7 @@ async function captureAndSaveThumbnailForPreset(
 
   // Per user instruction: "when we capture a thumbnail for preset 3, we save that image and show it, then preset view is set to thumb."
   setPresetViewMode("thumb");
+  return true;
 }
 
 // Long hold on THUMB CAPTURE: automatic recall preset N + wait 2 sec + record thumb, move on to next preset
@@ -2359,9 +2365,14 @@ async function runAutoThumbnailSweep(): Promise<void> {
       renderCameraPresets();
 
       // 1. Recall preset N
-      await fetch(`/api/v1/cameras/${camId}/presets/${presetId}/recall`, {
+      const recalled = await fetch(`/api/v1/cameras/${camId}/presets/${presetId}/recall`, {
         method: "POST"
-      }).catch(() => {});
+      }).catch(() => null);
+      // A refused recall ends the sweep: the camera did not move, so the thumbnail would be of the wrong view.
+      if (recalled && !recalled.ok) {
+        showToast(await refusedCommandText(recalled, "Auto Thumb Capture stopped"));
+        return;
+      }
 
       const camRes = await fetch(`/api/v1/cameras/${camId}`).catch(() => null);
       if (camRes && camRes.ok) {
@@ -2373,7 +2384,7 @@ async function runAutoThumbnailSweep(): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 2000));
 
       // 3. Record thumbnail & switch view to thumb
-      await captureAndSaveThumbnailForPreset(camId, presetId);
+      if (!(await captureAndSaveThumbnailForPreset(camId, presetId))) return;
       showToast(`Captured thumbnail for ${camId.toUpperCase()} Preset ${presetId}`);
     }
     showToast(`Completed Auto Thumb Capture (${presets.length} presets)`);
@@ -2465,6 +2476,8 @@ async function handlePresetTap(camId: "cam1" | "cam2", presetId: number): Promis
         const camRes = await fetch(`/api/v1/cameras/${camId}`);
         if (camRes.ok) camerasMap.set(camId, (await camRes.json()) as CameraSnapshot);
         renderCamerasTab();
+      } else {
+        showToast(await refusedCommandText(res, "Failed to save preset"));
       }
     } catch {
       showToast("Failed to save preset");
@@ -2473,10 +2486,10 @@ async function handlePresetTap(camId: "cam1" | "cam2", presetId: number): Promis
   }
 
   if (thumbCaptureMode) {
-    await captureAndSaveThumbnailForPreset(camId, presetId);
+    const saved = await captureAndSaveThumbnailForPreset(camId, presetId);
     thumbCaptureMode = false;
     updateThumbToggleUi();
-    showToast(`Captured thumbnail for ${camId.toUpperCase()} Preset ${presetId}`);
+    if (saved) showToast(`Captured thumbnail for ${camId.toUpperCase()} Preset ${presetId}`);
     return;
   }
 
@@ -2489,6 +2502,8 @@ async function handlePresetTap(camId: "cam1" | "cam2", presetId: number): Promis
       const camRes = await fetch(`/api/v1/cameras/${camId}`);
       if (camRes.ok) camerasMap.set(camId, (await camRes.json()) as CameraSnapshot);
       renderCamerasTab();
+    } else {
+      showToast(await refusedCommandText(res, "Failed to recall preset"));
     }
   } catch {
     showToast("Failed to recall preset");
@@ -2508,6 +2523,8 @@ async function sendPTZMove(direction: string, targetCamId: "cam1" | "cam2" = sel
       const camRes = await fetch(`/api/v1/cameras/${camId}`);
       if (camRes.ok) camerasMap.set(camId, (await camRes.json()) as CameraSnapshot);
       renderCamerasTab();
+    } else {
+      showToast(await refusedCommandText(res, "PTZ Move failed"));
     }
   } catch {
     showToast("PTZ Move failed");
@@ -2526,6 +2543,8 @@ async function sendPTZZoom(action: "in" | "out" | "stop", targetCamId: "cam1" | 
       const camRes = await fetch(`/api/v1/cameras/${camId}`);
       if (camRes.ok) camerasMap.set(camId, (await camRes.json()) as CameraSnapshot);
       renderCamerasTab();
+    } else {
+      showToast(await refusedCommandText(res, "Zoom command failed"));
     }
   } catch {
     showToast("Zoom command failed");
@@ -2565,7 +2584,7 @@ async function setFocusMode(mode: "auto" | "manual"): Promise<void> {
       await refreshCamera(camId);
       showToast(`${camId.toUpperCase()} focus: ${mode.toUpperCase()}`);
     } else {
-      showToast("Focus command failed");
+      showToast(await refusedCommandText(res, "Focus command failed"));
     }
   } catch {
     showToast("Focus command failed");
@@ -2585,7 +2604,7 @@ async function togglePrivacyBlur(): Promise<void> {
       await refreshCamera(camId);
       showToast(`${camId.toUpperCase()} privacy blur ${enabled ? "ON" : "OFF"}`);
     } else {
-      showToast("Privacy blur failed");
+      showToast(await refusedCommandText(res, "Privacy blur failed"));
     }
   } catch {
     showToast("Privacy blur failed");
@@ -2609,6 +2628,8 @@ async function toggleCameraRtmp(camId: "cam1" | "cam2"): Promise<void> {
       renderCamerasTab();
       const camName = getCameraDisplayName(camId);
       showToast(`${camName}: RTMP ${isNowStreaming ? "started" : "stopped"}`);
+    } else {
+      showToast(await refusedCommandText(res, "Camera RTMP toggle failed"));
     }
   } catch {
     showToast("Camera RTMP toggle failed");
@@ -2654,6 +2675,9 @@ function bindDialogBackdropDismiss(dialogId: string): void {
       if (isMandatoryAuth) {
         e.preventDefault();
       }
+    });
+    el.addEventListener("close", () => {
+      if (isMandatoryAuth && !el.open) el.showModal();
     });
   } else {
     bindBackdropDismiss(el);
@@ -2917,6 +2941,8 @@ function connectSse(): void {
     }
     if (sseDot) sseDot.className = "w-2 h-2 rounded-full bg-error";
     if (sseText) sseText.textContent = "RECONNECTING";
+    // The stream may have dropped because the login ended (gateway restart, expiry): ask for it again.
+    if (activeUiBase !== null) void ensureUiSession(activeUiBase);
   });
 }
 
@@ -3036,6 +3062,13 @@ function updateAuthHeaderBadge(): void {
   }
 }
 
+/** True once start-up has finished with a session; a login after that reloads the page for fresh data. */
+let appStarted = false;
+
+function setSignedOut(signedOut: boolean): void {
+  document.body.classList.toggle("signed-out", signedOut);
+}
+
 let pinModalResolve: (((value: UiSessionInfo | null) => void) | null) = null;
 let isMandatoryAuth = false;
 
@@ -3049,11 +3082,12 @@ export function promptPinModal(base: string, mandatory = true): Promise<UiSessio
 
     pinModalResolve = resolve;
     isMandatoryAuth = mandatory;
+    if (mandatory) setSignedOut(true);
     activeUiBase = base;
 
     const closeBtn = document.getElementById("auth-close-btn");
     const cancelBtn = document.getElementById("auth-cancel-btn");
-    const input = document.getElementById("auth-key-input") as HTMLInputElement | null;
+    const input = document.getElementById("gate-code") as HTMLInputElement | null;
     const errorMsg = document.getElementById("auth-error-msg");
     const desc = document.getElementById("auth-dialog-desc");
     const title = document.getElementById("auth-dialog-title");
@@ -3068,9 +3102,13 @@ export function promptPinModal(base: string, mandatory = true): Promise<UiSessio
       errorMsg.classList.add("hidden");
     }
 
-    if (input) {
+    // A second refused request must not wipe a PIN that is being typed.
+    if (input && !modal.open) {
       input.value = "";
     }
+
+    // A browser without -webkit-text-security must still hide the digits.
+    if (input && !CSS.supports("-webkit-text-security", "disc")) input.type = "password";
 
     if (!modal.open) {
       modal.showModal();
@@ -3110,7 +3148,7 @@ export async function loginWithTunnus(): Promise<void> {
   sessionStorage.setItem("tunnus_oidc_state", state);
   sessionStorage.setItem("tunnus_oidc_verifier", codeVerifier);
   // The page to return to after login. The redirect URI itself is always the registered root.
-  sessionStorage.setItem("tunnus_oidc_return", window.location.pathname);
+  sessionStorage.setItem("tunnus_oidc_return", window.location.pathname + window.location.search);
 
   const issuer = "https://kehitys.riihimaenseurakunta.fi/identity";
   const authEndpoint = `${issuer}/auth`;
@@ -3194,7 +3232,7 @@ function openLegacyAuthModal(): void {
   isMandatoryAuth = false;
   const closeBtn = document.getElementById("auth-close-btn");
   const cancelBtn = document.getElementById("auth-cancel-btn");
-  const input = document.getElementById("auth-key-input") as HTMLInputElement | null;
+  const input = document.getElementById("gate-code") as HTMLInputElement | null;
   const errorMsg = document.getElementById("auth-error-msg");
   const desc = document.getElementById("auth-dialog-desc");
   const title = document.getElementById("auth-dialog-title");
@@ -3235,7 +3273,7 @@ export function closeAuthModal(): void {
 }
 
 export async function submitAuthPassword(): Promise<void> {
-  const input = document.getElementById("auth-key-input") as HTMLInputElement | null;
+  const input = document.getElementById("gate-code") as HTMLInputElement | null;
   const rememberCheck = document.getElementById("auth-remember-check") as HTMLInputElement | null;
   const errorMsg = document.getElementById("auth-error-msg");
   const pin = input?.value?.trim() || "";
@@ -3299,7 +3337,14 @@ export async function submitAuthPassword(): Promise<void> {
         currentSessionInfo = { role: sessionRole, auth: "pin" };
       }
       updateAuthHeaderBadge();
+      const wasLocked = isMandatoryAuth;
       isMandatoryAuth = false;
+      // Signed in again in a running page: load it afresh, so nothing stale stays on screen.
+      if (wasLocked && appStarted) {
+        window.location.reload();
+        return;
+      }
+      setSignedOut(false);
       const modal = document.getElementById("auth-modal-overlay") as HTMLDialogElement | null;
       modal?.close();
       if (pinModalResolve) {
@@ -3326,7 +3371,7 @@ export async function submitAuthPassword(): Promise<void> {
 
 export function clearAuthPassword(): void {
   localStorage.removeItem("pimatrix_auth_token");
-  const input = document.getElementById("auth-key-input") as HTMLInputElement | null;
+  const input = document.getElementById("gate-code") as HTMLInputElement | null;
   if (input) input.value = "";
   updateAuthHeaderBadge();
   const errorMsg = document.getElementById("auth-error-msg");
@@ -3431,10 +3476,21 @@ async function bootstrap(): Promise<void> {
     }
   }
 
+  // Bound before the prompt opens, so it cannot be dismissed while start-up waits for the login.
+  bindDialogBackdropDismiss("auth-modal-overlay");
   const session = await ensureUiSession(uiBase);
   currentSessionInfo = session;
   // A session counts even on the same-origin LAN page (empty base); the "local" placeholder does not.
   uiPinSession = Boolean(session && session.role !== "local");
+  if (session) {
+    setSignedOut(false);
+    appStarted = true;
+    // Sent here to sign in from the multiview page: go back to it. Only that one page, never an arbitrary address.
+    if (new URLSearchParams(window.location.search).get("next") === "/multiview.html") {
+      window.location.replace("/multiview.html");
+      return;
+    }
+  }
   // A Tunnus admin on the relay has role lan, so the listener decides too: "relay" means outside the LAN.
   const isOutsideLan = Boolean(relayBase && uiBase === relayBase && session?.role !== "lan") || session?.role === "relay" || session?.listener === "relay" || new URLSearchParams(window.location.search).has("relay");
   setOutsideLan(isOutsideLan);
@@ -3454,7 +3510,6 @@ async function bootstrap(): Promise<void> {
     });
     if (firstEnabled) activeTab = firstEnabled;
   }
-  bindDialogBackdropDismiss("auth-modal-overlay");
   bindDialogBackdropDismiss("mediamtx-modal-overlay");
   updateAuthHeaderBadge();
   bindDialogBackdropDismiss("aux-modal-overlay");

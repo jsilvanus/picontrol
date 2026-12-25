@@ -20,7 +20,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap" rel="stylesheet">
 </head>
-<body class="bg-surface font-body-md text-on-surface flex flex-col min-h-screen selection:bg-primary selection:text-on-primary">
+<body class="signed-out bg-surface font-body-md text-on-surface flex flex-col min-h-screen selection:bg-primary selection:text-on-primary">
 
   <!-- TOP FIXED BROADCAST HEADER -->
   <header class="fixed top-0 w-full z-40 pt-safe bg-surface/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-outline-variant/25">
@@ -1445,9 +1445,9 @@
         <div class="h-px bg-outline-variant/30 flex-1"></div>
       </div>
 
-      <form id="auth-form" onsubmit="event.preventDefault(); submitAuthPassword();" class="space-y-2">
+      <div id="gate-code-box" class="space-y-2">
         <div class="relative">
-          <input type="password" id="auth-key-input" inputmode="numeric" autocomplete="one-time-code" class="w-full h-10 px-3 bg-surface-container rounded-lg border border-outline-variant/50 text-on-surface font-mono text-sm placeholder:text-on-surface-variant/40 focus:outline-none focus:border-primary" placeholder="Enter PIN code">
+          <input type="text" id="gate-code" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitAuthPassword(); }" class="masked-digits w-full h-10 px-3 bg-surface-container rounded-lg border border-outline-variant/50 text-on-surface font-mono text-sm placeholder:text-on-surface-variant/40 focus:outline-none focus:border-primary" placeholder="Enter PIN code">
         </div>
         <div class="flex items-center justify-between" id="auth-options-row">
           <label class="flex items-center gap-1.5 text-[11px] font-label-sm text-on-surface-variant cursor-pointer">
@@ -1460,12 +1460,12 @@
 
         <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant/20">
           <button type="button" id="auth-cancel-btn" onclick="closeAuthModal()" class="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-[11px] font-bold uppercase">Cancel</button>
-          <button type="submit" id="auth-submit-btn" class="px-4 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-on-primary text-[11px] font-bold uppercase flex items-center gap-1">
+          <button type="button" id="auth-submit-btn" onclick="submitAuthPassword()" class="px-4 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-on-primary text-[11px] font-bold uppercase flex items-center gap-1">
             <span class="material-symbols-outlined text-[14px]">key</span>
             <span>Unlock</span>
           </button>
         </div>
-      </form>
+      </div>
     </div>
   </dialog>
 
