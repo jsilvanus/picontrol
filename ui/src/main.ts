@@ -1922,7 +1922,9 @@ async function playRelayPreview(box: HTMLElement, video: HTMLVideoElement, src: 
         if (!box.contains(video)) return;
         // A segment that MediaMTX already dropped: say so, and let the player move on to the next live piece. (A forced
         // reload per 404 made more requests on the slow link and did not play better in the test.)
-        if (data.details === "fragLoadError" && data.response?.code === 404) {
+        // Only a non-fatal 404 is skipped here. When hls.js gives up on the segment (fatal), it must restart below:
+        // returning early for every 404 left the player stuck on "catching up" for good.
+        if (!data.fatal && data.details === "fragLoadError" && data.response?.code === 404) {
           setRelayPreviewMessage(box, "Picture is catching up…");
           return;
         }
