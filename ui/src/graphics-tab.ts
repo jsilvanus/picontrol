@@ -556,7 +556,8 @@ function openFillIn(templateId: string, options: { showLibrary?: boolean } = {})
   const save = document.createElement("button");
   save.type = "button";
   save.className = "atem-btn atem-btn-text px-3";
-  save.textContent = "Save to library";
+  save.textContent = "Save as sub-item (off)";
+  save.title = "Creates the sub-item under the template, switched off. Show now puts it on screen.";
   save.addEventListener("click", () => void saveToLibrary(template));
   const show = document.createElement("button");
   show.type = "submit";
@@ -652,7 +653,9 @@ async function saveToLibrary(template: GraphicTemplate, replaceId?: string): Pro
   const box = document.getElementById("gfx-fill-library") as HTMLElement | null;
   try {
     await api("POST", `/api/v1/graphics/templates/${encodeURIComponent(template.id)}/library`, { label, values, replaceId });
-    toast("Saved to library");
+    toast("Saved as sub-item (off)");
+    // Make the new sub-item appear under the template at once, switched off until it is turned on.
+    await refreshLibrary(template.id);
     if (box) void loadLibrary(template, box, true);
   } catch (error) {
     const data = error instanceof ApiError ? (error.data as { error?: { code?: string }; entries?: LibraryEntry[] }) : undefined;
