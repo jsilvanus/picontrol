@@ -26,6 +26,7 @@ export interface TemplateLayer {
   width?: number;
   height?: number;
   binding?: string;
+  src?: string;
   style?: Record<string, string | number>;
   [extra: string]: unknown;
 }
@@ -144,7 +145,10 @@ async function refreshLive(): Promise<void> {
     const data = await api<ActiveGraphicLike[] | { items?: ActiveGraphicLike[] }>("GET", "/api/v1/graphics/active");
     const items = Array.isArray(data) ? data : (data?.items ?? []);
     const ids = items.map((g) => g.templateId ?? g.id).filter((x): x is string => typeof x === "string" && x.length > 0);
-    if (ids.join("|") !== liveIds.join("|")) {
+    const instances = items.map((g) => ({ instanceId: g.instanceId, templateId: g.templateId ?? g.id, bindings: g.bindings }));
+    const changed = JSON.stringify(instances) !== JSON.stringify(liveInstances);
+    liveInstances = instances;
+    if (changed || ids.join("|") !== liveIds.join("|")) {
       liveIds = ids;
       renderGraphicsTab();
     }
@@ -156,6 +160,8 @@ async function refreshLive(): Promise<void> {
 interface ActiveGraphicLike {
   templateId?: string;
   id?: string;
+  instanceId?: string;
+  bindings?: Record<string, string>;
 }
 
 async function loadTemplates(): Promise<void> {
@@ -164,6 +170,9 @@ async function loadTemplates(): Promise<void> {
     templates = Array.isArray(data) ? data : (data?.items ?? []);
   } catch (error) {
     toast(error instanceof Error ? error.message : "Could not load graphics");
+  }
+  for (const id of buttonIds) {
+    if (fieldsOf(templates.find((t) => t.id === id)).length) void refreshLibrary(id);
   }
   renderGraphicsTab();
   renderLibrary();
@@ -180,7 +189,7 @@ function showNow(templateId: string, bindings?: Record<string, string>): void {
 function fireGraphic(templateId: string, bindings?: Record<string, string>): void {
   const template = templates.find((t) => t.id === templateId);
   // A template with fields opens its form first, so the operator fills it in.
-  if (!bindings && template?.fields?.length) {
+  if (!bindings && fieldsOf(template).length) {
     openFillIn(templateId);
     return;
   }
@@ -257,7 +266,7 @@ export function renderGraphicsTab(): void {
       btn.textContent = templateName(t, id);
       btn.title = `${id}${isLive ? " (live)" : isQueued ? " (waiting for cut)" : ""}`;
       btn.addEventListener("click", () => fireGraphic(id));
-      if (t?.fields?.length) {
+      if (t && fieldsOf(t).length) {
         // Small list button: opens the form with this template's saved fill-in sets.
         const wrap = document.createElement("span");
         wrap.className = "gfx-btn-wrap";
@@ -272,7 +281,11 @@ export function renderGraphicsTab(): void {
           openFillIn(id, { showLibrary: true });
         });
         wrap.append(btn, list);
-        grid.append(wrap);
+        const group = document.createElement("div");
+        group.className = "flex flex-col gap-1";
+        group.style.gridColumn = "1 / -1";
+        group.append(wrap, subItemRows(t));
+        grid.append(group);
         continue;
       }
       grid.append(btn);
@@ -478,7 +491,7 @@ function closeFillIn(): void {
 
 function readFillValues(template: GraphicTemplate): Record<string, string> {
   const values: Record<string, string> = {};
-  for (const f of template.fields ?? []) {
+  for (const f of fieldsOf(template)) {
     const input = document.getElementById(`gfx-field-${f.key}`) as HTMLInputElement | HTMLTextAreaElement | null;
     values[f.key] = input?.value ?? "";
   }
@@ -514,7 +527,7 @@ function openFillIn(templateId: string, options: { showLibrary?: boolean } = {})
     event.preventDefault();
     submitFillIn(template);
   });
-  for (const f of template.fields ?? []) {
+  for (const f of fieldsOf(template)) {
     const row = document.createElement("label");
     row.className = "flex flex-col gap-1 text-sm";
     row.textContent = fieldLabel(f);
@@ -571,6 +584,7 @@ function openFillIn(templateId: string, options: { showLibrary?: boolean } = {})
 function submitFillIn(template: GraphicTemplate): void {
   const values = readFillValues(template);
   closeFillIn();
+  void saveSubItem(template.id, values);
   fireGraphic(template.id, values);
 }
 
@@ -650,7 +664,133 @@ async function saveToLibrary(template: GraphicTemplate, replaceId?: string): Pro
   }
 }
 
-// ---- Layout editor: position, size, font size, alignment and centring of each field box ----
+// ---- Fields and saved sub-items: a fill-in shown from a template becomes a sub-item under it (template unchanged) ----
+
+/** The template's fill-in fields; a template saved before fields existed gets them from its layer bindings. */
+export function fieldsOf(t: GraphicTemplate | undefined): TemplateField[] {
+  if (!t) return [];
+  if (t.fields?.length) return t.fields;
+  const seen = new Set<string>();
+  const out: TemplateField[] = [];
+  for (const layer of t.layers ?? []) {
+    if (layer.binding && !seen.has(layer.binding)) {
+      seen.add(layer.binding);
+      out.push({ key: layer.binding, label: layer.binding });
+    }
+  }
+  return out;
+}
+
+/** Saved fill-ins per template, shown as sub-items. */
+const libraryCache = new Map<string, LibraryEntry[]>();
+/** Graphics on air with their bindings, so a sub-item can show whether it is in the active list. */
+let liveInstances: { instanceId?: string; templateId?: string; bindings?: Record<string, string> }[] = [];
+
+function sameValues(a: Record<string, string> | undefined, b: Record<string, string> | undefined): boolean {
+  const ka = Object.keys(a ?? {}).sort();
+  const kb = Object.keys(b ?? {}).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && (a?.[k] ?? "") === (b?.[k] ?? ""));
+}
+
+function liveInstanceOf(templateId: string, values: Record<string, string>) {
+  return liveInstances.find((i) => i.templateId === templateId && sameValues(i.bindings, values));
+}
+
+async function refreshLibrary(templateId: string): Promise<void> {
+  try {
+    const data = await api<{ entries?: LibraryEntry[] }>("GET", `/api/v1/graphics/templates/${encodeURIComponent(templateId)}/library`);
+    libraryCache.set(templateId, data.entries ?? []);
+  } catch {
+    /* keep what we had */
+  }
+  renderGraphicsTab();
+}
+
+/** Makes a sub-item from the values just shown, unless the same values are already saved. */
+async function saveSubItem(templateId: string, values: Record<string, string>): Promise<void> {
+  const entries = libraryCache.get(templateId) ?? [];
+  if (entries.some((e) => sameValues(e.values, values))) return;
+  if (entries.length >= 10) {
+    toast("Saved fill-ins are full (10). Replace one in the library to keep this set.");
+    return;
+  }
+  try {
+    await api("POST", `/api/v1/graphics/templates/${encodeURIComponent(templateId)}/library`, { values });
+    await refreshLibrary(templateId);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "Could not keep this fill-in");
+  }
+}
+
+/** Switches a sub-item on (shows its values, or queues them for the next cut) or off (hides its graphic). */
+function toggleSubItem(templateId: string, entry: LibraryEntry): void {
+  const live = liveInstanceOf(templateId, entry.values);
+  if (live?.instanceId) {
+    api("POST", `/api/v1/graphics/active/hide/${encodeURIComponent(live.instanceId)}`)
+      .then(() => void refreshLive())
+      .catch((error: unknown) => toast(error instanceof Error ? error.message : "Could not switch off"));
+    return;
+  }
+  fireGraphic(templateId, entry.values);
+}
+
+async function deleteSubItem(templateId: string, entryId: string): Promise<void> {
+  try {
+    await api("DELETE", `/api/v1/graphics/templates/${encodeURIComponent(templateId)}/library/${encodeURIComponent(entryId)}`);
+    await refreshLibrary(templateId);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "Could not remove");
+  }
+}
+
+/** The sub-item rows under a template: one per saved fill-in, each with an on/off switch. */
+function subItemRows(template: GraphicTemplate): HTMLElement {
+  const rows = document.createElement("div");
+  rows.className = "gfx-subitems flex flex-col gap-1 pl-4";
+  for (const entry of libraryCache.get(template.id) ?? []) {
+    const on = Boolean(liveInstanceOf(template.id, entry.values));
+    const row = document.createElement("div");
+    row.className = "flex items-center gap-1";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = `atem-btn atem-btn-text gfx-sub-toggle ${on ? "gfx-live" : ""}`;
+    toggle.setAttribute("aria-pressed", String(on));
+    toggle.textContent = `${on ? "● " : "○ "}${entry.label?.trim() || summarise(entry.values)}`;
+    toggle.title = on ? "On air: click to switch off" : "Click to switch on";
+    toggle.addEventListener("click", () => toggleSubItem(template.id, entry));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "atem-btn atem-btn-text px-2";
+    remove.textContent = "×";
+    remove.title = "Remove this fill-in";
+    remove.setAttribute("aria-label", "Remove this fill-in");
+    remove.addEventListener("click", () => void deleteSubItem(template.id, entry.id));
+    row.append(toggle, remove);
+    rows.append(row);
+  }
+  return rows;
+}
+
+// ---- Layout editor: the template as a full-screen picture; boxes drag by mouse, numbers set them exactly ----
+
+interface LayoutDraft {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontSize: number;
+  align: string;
+  centre: boolean;
+  color?: string | undefined;
+  binding: string;
+}
+
+let layoutOverlay: HTMLElement | null = null;
+
+function closeLayout(): void {
+  layoutOverlay?.remove();
+  layoutOverlay = null;
+}
 
 async function openLayoutEditor(templateId: string): Promise<void> {
   let template: GraphicTemplate;
@@ -660,34 +800,164 @@ async function openLayoutEditor(templateId: string): Promise<void> {
     toast(error instanceof Error ? error.message : "Could not open the template");
     return;
   }
-  if (!fillOverlay) fillOverlay = buildFillOverlay();
-  const card = document.getElementById("gfx-fill-card") as HTMLElement;
-  card.replaceChildren();
-  const title = document.createElement("span");
-  title.className = "font-label-md text-label-md text-on-surface font-bold";
-  title.textContent = `Layout: ${templateName(template, templateId)}`;
-  card.append(title);
-
-  const layers = (template.layers ?? []).filter((l) => l.type === "text" && l.binding);
-  if (layers.length === 0) {
-    const none = document.createElement("p");
-    none.className = "gfx-hint";
-    none.textContent = "This template has no fill-in text boxes to place.";
-    card.append(none);
+  const textLayers = (template.layers ?? []).filter((l) => l.type === "text" && l.binding);
+  if (textLayers.length === 0) {
+    toast("This template has no fill-in boxes to place");
+    return;
   }
-  const frame = { width: template.width ?? 1920, height: template.height ?? 1080 };
-  for (const layer of layers) {
-    const box = document.createElement("fieldset");
-    box.className = "flex flex-col gap-1 border border-outline-variant/30 rounded-lg p-2";
-    box.dataset.layer = layer.id;
-    const legend = document.createElement("legend");
-    legend.className = "text-sm font-bold";
-    legend.textContent = layer.binding ?? layer.id;
-    box.append(legend);
+  closeLayout();
+  const frame = { w: template.width ?? 1920, h: template.height ?? 1080 };
+  const drafts = new Map<string, LayoutDraft>();
+  for (const layer of textLayers) {
     const style = layer.style ?? {};
-    const grid = document.createElement("div");
-    grid.className = "grid grid-cols-4 gap-2 text-xs";
-    const num = (name: string, value: number, min: number, max: number) => {
+    drafts.set(layer.id, {
+      x: layer.x,
+      y: layer.y,
+      width: layer.width ?? Math.max(20, frame.w - layer.x),
+      height: layer.height ?? 100,
+      fontSize: parseFloat(String(style["font-size"] ?? "48")) || 48,
+      align: String(style["text-align"] ?? "left"),
+      centre: style.display === "flex" && style["align-items"] === "center",
+      color: typeof style.color === "string" ? style.color : undefined,
+      binding: layer.binding ?? layer.id,
+    });
+  }
+  const bgLayer = (template.layers ?? []).find((l) => l.type === "image" && l.src);
+
+  const overlay = document.createElement("div");
+  overlay.id = "gfx-layout-overlay";
+  overlay.className = "fixed inset-0 z-[60] bg-black/85 flex flex-col gap-2 p-3 text-white";
+  layoutOverlay = overlay;
+
+  const header = document.createElement("div");
+  header.className = "flex items-center justify-between gap-2";
+  const title = document.createElement("span");
+  title.className = "font-bold text-sm";
+  title.textContent = `Layout: ${templateName(template, templateId)}`;
+  const status = document.createElement("span");
+  status.className = "text-xs opacity-80";
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "atem-btn atem-btn-text px-3";
+  save.textContent = "Save layout";
+  save.addEventListener("click", () => void saveDrafts(template, drafts, status));
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "atem-btn atem-btn-text px-3";
+  close.textContent = "Close";
+  close.addEventListener("click", closeLayout);
+  header.append(title, status, save, close);
+  overlay.append(header);
+
+  // Stage: the template at a scale that fits the screen, boxes on top of the background.
+  const stageWrap = document.createElement("div");
+  stageWrap.className = "flex-1 min-h-0 flex items-center justify-center";
+  const stage = document.createElement("div");
+  stage.className = "relative bg-neutral-800 select-none touch-none";
+  const scale = Math.min((window.innerWidth - 24) / frame.w, (window.innerHeight * 0.58) / frame.h);
+  stage.style.width = `${Math.round(frame.w * scale)}px`;
+  stage.style.height = `${Math.round(frame.h * scale)}px`;
+  if (bgLayer?.src) {
+    const img = document.createElement("img");
+    img.src = resolveApiUrl(bgLayer.src);
+    img.alt = "";
+    img.className = "absolute inset-0 w-full h-full";
+    img.draggable = false;
+    stage.append(img);
+  } else if (template.background) {
+    stage.style.background = template.background;
+  }
+  stageWrap.append(stage);
+  overlay.append(stageWrap);
+
+  const boxes = new Map<string, HTMLElement>();
+  const inputs = new Map<string, Record<string, HTMLInputElement | HTMLSelectElement>>();
+
+  const paint = (id: string): void => {
+    const d = drafts.get(id);
+    const box = boxes.get(id);
+    if (!d || !box) return;
+    box.style.left = `${d.x * scale}px`;
+    box.style.top = `${d.y * scale}px`;
+    box.style.width = `${d.width * scale}px`;
+    box.style.height = `${d.height * scale}px`;
+    const text = box.querySelector<HTMLElement>(".gfx-box-text");
+    if (text) {
+      text.style.fontSize = `${Math.max(4, d.fontSize * scale)}px`;
+      text.style.textAlign = d.align;
+      text.style.display = d.centre ? "flex" : "block";
+      text.style.alignItems = d.centre ? "center" : "";
+      text.style.justifyContent = d.align === "center" ? "center" : d.align === "right" ? "flex-end" : "flex-start";
+    }
+    const i = inputs.get(id);
+    if (i) {
+      (i.x as HTMLInputElement).value = String(Math.round(d.x));
+      (i.y as HTMLInputElement).value = String(Math.round(d.y));
+      (i.width as HTMLInputElement).value = String(Math.round(d.width));
+      (i.height as HTMLInputElement).value = String(Math.round(d.height));
+    }
+  };
+
+  for (const [id, d] of drafts) {
+    const box = document.createElement("div");
+    box.className = "absolute border-2 border-dashed border-sky-300 bg-sky-300/10 cursor-move overflow-hidden";
+    const text = document.createElement("div");
+    text.className = "gfx-box-text w-full h-full leading-tight whitespace-pre-wrap";
+    text.style.color = d.color ?? "#ffffff";
+    text.style.fontWeight = "700";
+    text.style.fontFamily = "Aptos, 'Segoe UI', Roboto, Arial, sans-serif";
+    text.textContent = `{${d.binding}}`;
+    const badge = document.createElement("span");
+    badge.className = "absolute left-0 top-0 bg-sky-500 text-white text-[10px] px-1";
+    badge.textContent = d.binding;
+    const handle = document.createElement("div");
+    handle.className = "absolute right-0 bottom-0 w-3 h-3 bg-sky-300 cursor-nwse-resize";
+    box.append(text, badge, handle);
+    stage.append(box);
+    boxes.set(id, box);
+
+    box.addEventListener("pointerdown", (event) => {
+      const isHandle = event.target === handle;
+      const start = { px: event.clientX, py: event.clientY, x: d.x, y: d.y, w: d.width, h: d.height };
+      box.setPointerCapture(event.pointerId);
+      const move = (e: PointerEvent): void => {
+        const dx = (e.clientX - start.px) / scale;
+        const dy = (e.clientY - start.py) / scale;
+        if (isHandle) {
+          d.width = Math.round(Math.min(Math.max(8, start.w + dx), frame.w - d.x));
+          d.height = Math.round(Math.min(Math.max(8, start.h + dy), frame.h - d.y));
+        } else {
+          d.x = Math.round(Math.min(Math.max(0, start.x + dx), frame.w - d.width));
+          d.y = Math.round(Math.min(Math.max(0, start.y + dy), frame.h - d.height));
+        }
+        paint(id);
+      };
+      const up = (): void => {
+        box.removeEventListener("pointermove", move);
+        box.removeEventListener("pointerup", up);
+        box.removeEventListener("pointercancel", up);
+        status.textContent = "Not saved yet";
+      };
+      box.addEventListener("pointermove", move);
+      box.addEventListener("pointerup", up);
+      box.addEventListener("pointercancel", up);
+      event.preventDefault();
+    });
+  }
+
+  // Numbers panel: exact values for every box, the same drafts the drag edits.
+  const panel = document.createElement("div");
+  panel.className = "grid gap-2 max-h-[30vh] overflow-y-auto";
+  panel.style.gridTemplateColumns = "repeat(auto-fill, minmax(260px, 1fr))";
+  for (const [id, d] of drafts) {
+    const fs = document.createElement("fieldset");
+    fs.className = "border border-white/30 rounded-lg p-2 grid grid-cols-4 gap-1 text-xs";
+    const legend = document.createElement("legend");
+    legend.className = "px-1";
+    legend.textContent = d.binding;
+    fs.append(legend);
+    const rec: Record<string, HTMLInputElement | HTMLSelectElement> = {};
+    const numField = (name: string, key: keyof LayoutDraft, min: number, max: number, step: number) => {
       const label = document.createElement("label");
       label.className = "flex flex-col";
       label.textContent = name;
@@ -695,96 +965,91 @@ async function openLayoutEditor(templateId: string): Promise<void> {
       input.type = "number";
       input.min = String(min);
       input.max = String(max);
-      input.step = "1";
-      input.value = String(Math.round(value));
-      input.dataset.field = name;
-      input.className = "rounded border border-outline-variant/40 px-1 h-8 bg-surface text-on-surface";
+      input.step = String(step);
+      input.value = String(Math.round(Number(d[key])));
+      input.className = "rounded px-1 h-7 bg-neutral-900 text-white border border-white/30";
+      input.addEventListener("input", () => {
+        const v = Number(input.value);
+        if (!Number.isFinite(v)) return;
+        (d as unknown as Record<string, number>)[key] = v;
+        paint(id);
+        status.textContent = "Not saved yet";
+      });
       label.append(input);
-      grid.append(label);
+      fs.append(label);
+      rec[name] = input;
     };
-    num("x", layer.x, 0, frame.width);
-    num("y", layer.y, 0, frame.height);
-    num("width", layer.width ?? frame.width - layer.x, 1, frame.width);
-    num("height", layer.height ?? 100, 1, frame.height);
-    num("font size", parseFloat(String(style["font-size"] ?? "48")) || 48, 8, 1000);
+    numField("x", "x", 0, frame.w, 1);
+    numField("y", "y", 0, frame.h, 1);
+    numField("width", "width", 8, frame.w, 1);
+    numField("height", "height", 8, frame.h, 1);
+    numField("font size", "fontSize", 8, 1000, 1);
     const alignLabel = document.createElement("label");
     alignLabel.className = "flex flex-col";
     alignLabel.textContent = "align";
     const align = document.createElement("select");
-    align.dataset.field = "align";
-    align.className = "rounded border border-outline-variant/40 px-1 h-8 bg-surface text-on-surface";
+    align.className = "rounded px-1 h-7 bg-neutral-900 text-white border border-white/30";
     for (const a of ["left", "center", "right"]) {
       const opt = document.createElement("option");
       opt.value = a;
       opt.textContent = a;
-      if (String(style["text-align"] ?? "left") === a) opt.selected = true;
+      if (d.align === a) opt.selected = true;
       align.append(opt);
     }
+    align.addEventListener("change", () => {
+      d.align = align.value;
+      paint(id);
+      status.textContent = "Not saved yet";
+    });
     alignLabel.append(align);
-    grid.append(alignLabel);
+    fs.append(alignLabel);
+    rec.align = align;
     const centreLabel = document.createElement("label");
-    centreLabel.className = "flex items-center gap-1";
+    centreLabel.className = "flex items-end gap-1 col-span-2";
     const centre = document.createElement("input");
     centre.type = "checkbox";
-    centre.dataset.field = "centre";
-    centre.checked = style.display === "flex" && style["align-items"] === "center";
+    centre.checked = d.centre;
+    centre.addEventListener("change", () => {
+      d.centre = centre.checked;
+      paint(id);
+      status.textContent = "Not saved yet";
+    });
     centreLabel.append(centre, "centre vertically");
-    grid.append(centreLabel);
-    box.append(grid);
-    card.append(box);
+    fs.append(centreLabel);
+    inputs.set(id, rec);
+    panel.append(fs);
   }
+  overlay.append(panel);
+  document.body.append(overlay);
+  for (const id of drafts.keys()) paint(id);
+  status.textContent = "Drag a box, or type numbers";
 
-  const status = document.createElement("p");
-  status.className = "gfx-hint";
-  card.append(status);
-  const actions = document.createElement("div");
-  actions.className = "flex gap-2 justify-end";
-  const save = document.createElement("button");
-  save.type = "button";
-  save.className = "atem-btn atem-btn-text px-3";
-  save.textContent = "Save layout";
-  save.disabled = layers.length === 0;
-  save.addEventListener("click", () => void saveLayout(template, status));
-  const close = document.createElement("button");
-  close.type = "button";
-  close.className = "atem-btn atem-btn-text px-3";
-  close.textContent = "Close";
-  close.addEventListener("click", closeFillIn);
-  actions.append(save, close);
-  card.append(actions);
-  fillOverlay.classList.remove("hidden");
-  fillOverlay.classList.add("flex");
+  // Keep the panel and stage in step with the window size.
+  window.addEventListener("resize", () => {
+    if (layoutOverlay === overlay) void openLayoutEditor(templateId);
+  }, { once: true });
 }
 
-async function saveLayout(template: GraphicTemplate, status: HTMLElement): Promise<void> {
-  const card = document.getElementById("gfx-fill-card") as HTMLElement;
-  const edited = new Map<string, Record<string, string>>();
-  for (const box of Array.from(card.querySelectorAll<HTMLElement>("[data-layer]"))) {
-    const values: Record<string, string> = {};
-    for (const el of Array.from(box.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-field]"))) {
-      values[el.dataset.field ?? ""] = el.type === "checkbox" ? String((el as HTMLInputElement).checked) : el.value;
-    }
-    edited.set(box.dataset.layer ?? "", values);
-  }
+async function saveDrafts(template: GraphicTemplate, drafts: Map<string, LayoutDraft>, status: HTMLElement): Promise<void> {
   const layers = (template.layers ?? []).map((layer) => {
-    const v = edited.get(layer.id);
-    if (!v) return layer;
+    const d = drafts.get(layer.id);
+    if (!d) return layer;
     const style: Record<string, string | number> = { ...(layer.style ?? {}) };
-    style["font-size"] = `${Number(v["font size"])}px`;
-    style["text-align"] = v.align ?? "left";
-    if (v.centre === "true") {
+    style["font-size"] = `${d.fontSize}px`;
+    style["text-align"] = d.align;
+    if (d.centre) {
       style.display = "flex";
       style["align-items"] = "center";
     } else {
       delete style.display;
       delete style["align-items"];
     }
-    return { ...layer, x: Number(v.x), y: Number(v.y), width: Number(v.width), height: Number(v.height), style };
+    return { ...layer, x: d.x, y: d.y, width: d.width, height: d.height, style };
   });
   try {
     await api("POST", "/api/v1/graphics/templates", { ...template, layers });
     toast("Layout saved");
-    status.textContent = "Saved. Open a fill-in to see the new layout.";
+    status.textContent = "Saved";
     await loadTemplates();
   } catch (error) {
     status.textContent = error instanceof Error ? error.message : "Save failed";
@@ -856,5 +1121,5 @@ export function initGraphicsTab(showToast: (message: string) => void): void {
     librarySearch = value;
     renderLibrary();
   };
-  renderGraphicsTab();
+  void loadTemplates();
 }
