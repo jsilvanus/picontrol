@@ -789,10 +789,13 @@ interface LayoutDraft {
 }
 
 let layoutOverlay: HTMLElement | null = null;
+let layoutResize: (() => void) | null = null;
 
 function closeLayout(): void {
   layoutOverlay?.remove();
   layoutOverlay = null;
+  if (layoutResize) window.removeEventListener("resize", layoutResize);
+  layoutResize = null;
 }
 
 async function openLayoutEditor(templateId: string): Promise<void> {
@@ -849,32 +852,118 @@ async function openLayoutEditor(templateId: string): Promise<void> {
   close.className = "atem-btn atem-btn-text px-3";
   close.textContent = "Close";
   close.addEventListener("click", closeLayout);
-  header.append(title, status, save, close);
+  // View only: these two controls never change the template or what is on air.
+  const pictureToggle = document.createElement("label");
+  pictureToggle.className = "flex items-center gap-1 text-xs";
+  const pictureBox = document.createElement("input");
+  pictureBox.type = "checkbox";
+  pictureBox.checked = true;
+  pictureToggle.append(pictureBox, "Show graphic");
+  const zoomOut = document.createElement("button");
+  zoomOut.type = "button";
+  zoomOut.className = "atem-btn atem-btn-text px-2";
+  zoomOut.textContent = "−";
+  zoomOut.setAttribute("aria-label", "Zoom out");
+  const zoomLabel = document.createElement("span");
+  zoomLabel.className = "text-xs tabular-nums w-10 text-center";
+  const zoomIn = document.createElement("button");
+  zoomIn.type = "button";
+  zoomIn.className = "atem-btn atem-btn-text px-2";
+  zoomIn.textContent = "+";
+  zoomIn.setAttribute("aria-label", "Zoom in");
+  const zoomFit = document.createElement("button");
+  zoomFit.type = "button";
+  zoomFit.className = "atem-btn atem-btn-text px-2";
+  zoomFit.textContent = "Fit";
+  header.append(title, pictureToggle, zoomOut, zoomLabel, zoomIn, zoomFit, status, save, close);
   overlay.append(header);
 
-  // Stage: the template at a scale that fits the screen, boxes on top of the background.
+  // Stage: the template at a scale that fits the screen, zoomed by buttons, Ctrl+wheel or pinch.
+  // Boxes drag in template units at any zoom; empty space pans when zoomed in.
   const stageWrap = document.createElement("div");
-  stageWrap.className = "flex-1 min-h-0 flex items-center justify-center";
+  stageWrap.className = "flex-1 min-h-0 overflow-auto flex";
+  stageWrap.style.touchAction = "none";
   const stage = document.createElement("div");
-  stage.className = "relative bg-neutral-800 select-none touch-none";
-  const scale = Math.min((window.innerWidth - 24) / frame.w, (window.innerHeight * 0.58) / frame.h);
-  stage.style.width = `${Math.round(frame.w * scale)}px`;
-  stage.style.height = `${Math.round(frame.h * scale)}px`;
+  stage.className = "relative bg-neutral-800 select-none m-auto";
+  let picture: HTMLImageElement | null = null;
   if (bgLayer?.src) {
-    const img = document.createElement("img");
-    img.src = resolveApiUrl(bgLayer.src);
-    img.alt = "";
-    img.className = "absolute inset-0 w-full h-full";
-    img.draggable = false;
-    stage.append(img);
+    picture = document.createElement("img");
+    picture.src = resolveApiUrl(bgLayer.src);
+    picture.alt = "";
+    picture.className = "absolute inset-0 w-full h-full";
+    picture.draggable = false;
+    stage.append(picture);
   } else if (template.background) {
     stage.style.background = template.background;
   }
   stageWrap.append(stage);
   overlay.append(stageWrap);
+  const shownPicture = picture;
+  pictureBox.addEventListener("change", () => {
+    if (shownPicture) shownPicture.style.display = pictureBox.checked ? "" : "none";
+  });
+
+  let fitScale = 1;
+  let zoom = 1;
+  let scale = 1;
+  const fitNow = (): number => Math.min((window.innerWidth - 24) / frame.w, (window.innerHeight * 0.58) / frame.h);
+  const setZoom = (z: number): void => {
+    zoom = Math.min(4, Math.max(0.25, z));
+    applyScale();
+  };
+  zoomOut.addEventListener("click", () => setZoom(zoom / 1.25));
+  zoomIn.addEventListener("click", () => setZoom(zoom * 1.25));
+  zoomFit.addEventListener("click", () => setZoom(1));
+  stageWrap.addEventListener("wheel", (event) => {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    setZoom(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1));
+  }, { passive: false });
+
+  // Two-finger pinch zooms; one finger on empty space pans. Pointers on a box are left to the box.
+  const pointers = new Map<number, { x: number; y: number }>();
+  let pinchStart = 0;
+  let pinchZoom = 1;
+  stageWrap.addEventListener("pointerdown", (event) => {
+    if ((event.target as Element).closest?.(".gfx-box")) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+      pinchStart = Math.hypot(a.x - b.x, a.y - b.y);
+      pinchZoom = zoom;
+    }
+  });
+  stageWrap.addEventListener("pointermove", (event) => {
+    const p = pointers.get(event.pointerId);
+    if (!p) return;
+    const prev = { x: p.x, y: p.y };
+    p.x = event.clientX;
+    p.y = event.clientY;
+    if (pointers.size === 1) {
+      stageWrap.scrollLeft -= event.clientX - prev.x;
+      stageWrap.scrollTop -= event.clientY - prev.y;
+    } else if (pointers.size >= 2 && pinchStart > 0) {
+      const [a, b] = [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+      setZoom(pinchZoom * (Math.hypot(a.x - b.x, a.y - b.y) / pinchStart));
+    }
+  });
+  const release = (event: PointerEvent): void => {
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinchStart = 0;
+  };
+  stageWrap.addEventListener("pointerup", release);
+  stageWrap.addEventListener("pointercancel", release);
 
   const boxes = new Map<string, HTMLElement>();
   const inputs = new Map<string, Record<string, HTMLInputElement | HTMLSelectElement>>();
+
+  const applyScale = (): void => {
+    scale = fitScale * zoom;
+    stage.style.width = `${Math.round(frame.w * scale)}px`;
+    stage.style.height = `${Math.round(frame.h * scale)}px`;
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    for (const id of drafts.keys()) paint(id);
+  };
 
   const paint = (id: string): void => {
     const d = drafts.get(id);
@@ -903,7 +992,7 @@ async function openLayoutEditor(templateId: string): Promise<void> {
 
   for (const [id, d] of drafts) {
     const box = document.createElement("div");
-    box.className = "absolute border-2 border-dashed border-sky-300 bg-sky-300/10 cursor-move overflow-hidden";
+    box.className = "gfx-box absolute border-2 border-dashed border-sky-300 bg-sky-300/10 cursor-move overflow-hidden";
     const text = document.createElement("div");
     text.className = "gfx-box-text w-full h-full leading-tight whitespace-pre-wrap";
     text.style.color = d.color ?? "#ffffff";
@@ -1024,13 +1113,17 @@ async function openLayoutEditor(templateId: string): Promise<void> {
   }
   overlay.append(panel);
   document.body.append(overlay);
-  for (const id of drafts.keys()) paint(id);
+  fitScale = fitNow();
+  applyScale();
   status.textContent = "Drag a box, or type numbers";
 
-  // Keep the panel and stage in step with the window size.
-  window.addEventListener("resize", () => {
-    if (layoutOverlay === overlay) void openLayoutEditor(templateId);
-  }, { once: true });
+  // Keep the stage in step with the window size; unsaved edits stay.
+  const onResize = (): void => {
+    fitScale = fitNow();
+    applyScale();
+  };
+  layoutResize = onResize;
+  window.addEventListener("resize", onResize);
 }
 
 async function saveDrafts(template: GraphicTemplate, drafts: Map<string, LayoutDraft>, status: HTMLElement): Promise<void> {
