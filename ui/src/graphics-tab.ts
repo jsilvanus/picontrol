@@ -798,6 +798,47 @@ function closeLayout(): void {
   layoutResize = null;
 }
 
+/** A picture's address: embedded data (or a full web address) as it is, a PiGraphics path through the gateway. */
+function imageUrl(src: string): string {
+  return /^(data:|blob:|https?:)/i.test(src) ? src : resolveApiUrl(src);
+}
+
+/** A layer the layout view only shows (picture, shape, static text), in its PiGraphics style. */
+function fixedLayerElement(layer: TemplateLayer): HTMLElement {
+  const el = document.createElement(layer.type === "image" ? "img" : "div");
+  el.style.position = "absolute";
+  el.style.pointerEvents = "none";
+  if (layer.type === "ellipse") el.style.borderRadius = "50%";
+  if (layer.opacity != null) el.style.opacity = String(layer.opacity);
+  if (layer.zIndex != null) el.style.zIndex = String(layer.zIndex);
+  if (layer.rotation != null) {
+    el.style.transform = `rotate(${Number(layer.rotation)}deg)`;
+    el.style.transformOrigin = "center center";
+  }
+  if (el instanceof HTMLImageElement) {
+    el.src = imageUrl(layer.src ?? "");
+    el.alt = "";
+    el.draggable = false;
+  } else if (layer.type !== "rect" && layer.type !== "ellipse") {
+    el.textContent = String(layer.text ?? "");
+  }
+  placeFixed(el, layer, 1);
+  return el;
+}
+
+/** Positions a fixed layer at a scale: box, and every pixel value in its style. */
+function placeFixed(el: HTMLElement, layer: TemplateLayer, scale: number): void {
+  el.style.left = `${(Number(layer.x) || 0) * scale}px`;
+  el.style.top = `${(Number(layer.y) || 0) * scale}px`;
+  if (layer.width != null) el.style.width = `${Number(layer.width) * scale}px`;
+  if (layer.height != null) el.style.height = `${Number(layer.height) * scale}px`;
+  for (const [k, v] of Object.entries(layer.style ?? {})) {
+    if (!/^[a-zA-Z-]+$/.test(k) || k === "position" || v === undefined) continue;
+    const px = /^(-?\d+(?:\.\d+)?)px$/.exec(String(v));
+    el.style.setProperty(k, px ? `${Number(px[1]) * scale}px` : String(v));
+  }
+}
+
 async function openLayoutEditor(templateId: string): Promise<void> {
   let template: GraphicTemplate;
   try {
@@ -828,7 +869,11 @@ async function openLayoutEditor(templateId: string): Promise<void> {
       binding: layer.binding ?? layer.id,
     });
   }
-  const bgLayer = (template.layers ?? []).find((l) => l.type === "image" && l.src);
+  // Everything that is not a fill-in box: pictures, shapes and static text, in stacking order.
+  const boxIds = new Set(textLayers.map((l) => l.id));
+  const fixed = (template.layers ?? [])
+    .filter((l) => l.visible !== false && !boxIds.has(l.id))
+    .sort((a, b) => (Number(a.zIndex) || 0) - (Number(b.zIndex) || 0));
 
   const overlay = document.createElement("div");
   overlay.id = "gfx-layout-overlay";
@@ -885,22 +930,16 @@ async function openLayoutEditor(templateId: string): Promise<void> {
   stageWrap.style.touchAction = "none";
   const stage = document.createElement("div");
   stage.className = "relative bg-neutral-800 select-none m-auto";
-  let picture: HTMLImageElement | null = null;
-  if (bgLayer?.src) {
-    picture = document.createElement("img");
-    picture.src = resolveApiUrl(bgLayer.src);
-    picture.alt = "";
-    picture.className = "absolute inset-0 w-full h-full";
-    picture.draggable = false;
-    stage.append(picture);
-  } else if (template.background) {
-    stage.style.background = template.background;
-  }
+  if (template.background) stage.style.background = template.background;
+  const layerWrap = document.createElement("div");
+  layerWrap.className = "absolute inset-0";
+  const fixedEls = fixed.map((layer) => ({ el: fixedLayerElement(layer), layer }));
+  for (const { el } of fixedEls) layerWrap.append(el);
+  stage.append(layerWrap);
   stageWrap.append(stage);
   overlay.append(stageWrap);
-  const shownPicture = picture;
   pictureBox.addEventListener("change", () => {
-    if (shownPicture) shownPicture.style.display = pictureBox.checked ? "" : "none";
+    layerWrap.style.display = pictureBox.checked ? "" : "none";
   });
 
   let fitScale = 1;
@@ -962,6 +1001,7 @@ async function openLayoutEditor(templateId: string): Promise<void> {
     stage.style.width = `${Math.round(frame.w * scale)}px`;
     stage.style.height = `${Math.round(frame.h * scale)}px`;
     zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    for (const { el, layer } of fixedEls) placeFixed(el, layer, scale);
     for (const id of drafts.keys()) paint(id);
   };
 
@@ -993,6 +1033,7 @@ async function openLayoutEditor(templateId: string): Promise<void> {
   for (const [id, d] of drafts) {
     const box = document.createElement("div");
     box.className = "gfx-box absolute border-2 border-dashed border-sky-300 bg-sky-300/10 cursor-move overflow-hidden";
+    box.style.zIndex = "1000"; // boxes stay on top of pictures and shapes so they can be placed
     const text = document.createElement("div");
     text.className = "gfx-box-text w-full h-full leading-tight whitespace-pre-wrap";
     text.style.color = d.color ?? "#ffffff";
