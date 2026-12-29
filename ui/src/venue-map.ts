@@ -38,58 +38,8 @@ export function initVenueMap(): void {
       void openVenueMap();
     });
   }
-  initCameraHoldToMap(["cam-card-1", "cam-card-2"]);
   dialog()?.addEventListener("click", onDialogClick);
   dialog()?.addEventListener("close", stopRefresh);
-}
-
-/** How long a press must last to count as a hold on a camera card. */
-const HOLD_MS = 600;
-
-/**
- * Press and hold on a camera card opens the venue map, the same dialog as the Map button. A short press does what it
- * does today. A hold never also fires the click that follows its release: the click is swallowed in the capture phase,
- * so the buttons on the card (RTMP, Show, Motion, Map) and the card's own tap do not act. Works for mouse and touch;
- * the phone's long-press menu is suppressed on the card.
- */
-function initCameraHoldToMap(cardIds: string[]): void {
-  for (const id of cardIds) {
-    const card = document.getElementById(id);
-    if (!card) continue;
-    card.style.userSelect = "none";
-    card.style.setProperty("-webkit-touch-callout", "none");
-    let timer: number | undefined;
-    let held = false;
-    const cancel = (): void => {
-      if (timer !== undefined) window.clearTimeout(timer);
-      timer = undefined;
-    };
-    card.addEventListener("pointerdown", (event) => {
-      if (event.pointerType === "mouse" && event.button !== 0) return;
-      held = false;
-      cancel();
-      timer = window.setTimeout(() => {
-        timer = undefined;
-        held = true;
-        void openVenueMap();
-      }, HOLD_MS);
-    });
-    // Not pointerleave: the card redraws its feed while it is on screen, which can fire a leave under a still finger.
-    for (const type of ["pointerup", "pointercancel"]) {
-      card.addEventListener(type, cancel);
-    }
-    card.addEventListener("contextmenu", (event) => event.preventDefault());
-    card.addEventListener(
-      "click",
-      (event) => {
-        if (!held) return;
-        held = false;
-        event.stopPropagation();
-        event.preventDefault();
-      },
-      true
-    );
-  }
 }
 
 function startRefresh(): void {
