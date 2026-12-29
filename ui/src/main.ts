@@ -1183,6 +1183,7 @@ function renderCamControlDialog(): void {
   if (!camId) return;
   const title = document.getElementById("cam-control-title");
   if (title) title.textContent = `${getCameraDisplayName(camId).toUpperCase()} controls`;
+  paintCamControls(camId, cameraDialogControlIds());
 
   const feedBox = document.getElementById("cam-control-feed");
   if (feedBox) renderFeedIntoBox(feedBox, camId);
@@ -1236,6 +1237,15 @@ function bindCamControlDialog(): void {
     btn.addEventListener("click", () => {
       if (camDialogCamId) void sendPTZZoom(btn.dataset.camZoom as "in" | "out", camDialogCamId);
     });
+  });
+  document.getElementById("cam-dlg-rtmp-btn")?.addEventListener("click", () => {
+    if (camDialogCamId) void toggleCameraRtmp(camDialogCamId);
+  });
+  document.getElementById("cam-dlg-motion-btn")?.addEventListener("click", () => {
+    if (camDialogCamId) void toggleCameraMotion(camDialogCamId);
+  });
+  document.getElementById("cam-dlg-receive-btn")?.addEventListener("click", () => {
+    if (camDialogCamId) toggleCameraReceive(camDialogCamId);
   });
   document.getElementById("cam-control-presets")?.addEventListener("click", (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-cam-preset]");
@@ -2115,41 +2125,35 @@ function renderCamerasTab(): void {
       posEl.textContent = `P:${cam.position.pan} T:${cam.position.tilt} Z:${cam.position.zoom}`;
     }
 
-    const rtmpBtn = document.getElementById(`cam-rtmp-btn-${n}`);
     const dot = document.getElementById(`cam-dot-${n}`);
     const meta = document.getElementById(`cam-meta-${n}`);
 
-    if (rtmpBtn) {
-      rtmpBtn.textContent = cam.streaming ? "RTMP on" : "RTMP off";
-      rtmpBtn.className = cam.streaming
-        ? "px-2 py-0.5 rounded bg-error text-on-error font-label-sm text-[9px] font-bold uppercase shadow-xs"
-        : "px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs";
-    }
+    // The camera's own state when it has been read; the cached snapshot only until then.
+    const view = rtmpViewByCam.get(camId as "cam1" | "cam2");
+    const streaming: boolean | null = view ? view.streaming : Boolean(cam.streaming);
     if (dot) {
-      dot.className = cam.streaming
+      dot.className = streaming
         ? "w-2 h-2 rounded-full bg-emerald-500 inline-block"
         : "w-2 h-2 rounded-full bg-outline inline-block";
     }
     if (meta) {
-      meta.textContent = !cam.streaming
-        ? "RTMP off"
-        : camReceiveOn[camId as "cam1" | "cam2"]
-          ? "Receiving Preview"
-          : "RTMP on · not receiving";
+      meta.textContent = streaming === null
+        ? "RTMP state not known"
+        : !streaming
+          ? "RTMP off"
+          : camReceiveOn[camId as "cam1" | "cam2"]
+            ? "Receiving Preview"
+            : "RTMP on · not receiving";
     }
   });
 
-  // The Receive label follows the browser's own choice, so it updates even without a camera snapshot.
-  (["cam1", "cam2"] as const).forEach((camId, idx) => {
-    const n = idx + 1;
-    const receiveBtn = document.getElementById(`cam-receive-btn-${n}`);
-    if (!receiveBtn) return;
-    const on = camReceiveOn[camId];
-    receiveBtn.textContent = on ? "Receive on" : "Receive off";
-    receiveBtn.className = on
-      ? "px-2 py-0.5 rounded bg-primary text-on-primary font-label-sm text-[9px] font-bold uppercase shadow-xs"
-      : `px-2 py-0.5 rounded bg-surface-container-lowest ${n === 1 ? "text-primary" : "text-secondary"} font-label-sm text-[9px] font-bold uppercase shadow-xs`;
-  });
+  // Cards and the camera dialog share one painter: colour shows the state, the aria label says it in words.
+  (["cam1", "cam2"] as const).forEach((camId, idx) => paintCamControls(camId, cardCamControlIds(idx + 1)));
+  if (camDialogCamId) {
+    paintCamControls(camDialogCamId, cameraDialogControlIds());
+    const feedBox = document.getElementById("cam-control-feed");
+    if (feedBox) renderFeedIntoBox(feedBox, camDialogCamId);
+  }
 
   renderCameraPresets();
 }
@@ -2613,28 +2617,210 @@ async function togglePrivacyBlur(): Promise<void> {
   }
 }
 
-/** RTMP: starts or stops picam's push of the camera into MediaMTX. This also feeds detection. */
-async function toggleCameraRtmp(camId: "cam1" | "cam2"): Promise<void> {
-  const wasStreaming = Boolean(camerasMap.get(camId)?.streaming);
-  const endpoint = wasStreaming
-    ? `/api/v1/cameras/${camId}/stream/stop`
-    : `/api/v1/cameras/${camId}/stream/start`;
+/**
+ * Motion is the camera's FreeD tracking output, switched on and off on its own. The RTMP push is separate.
+ * The state is read from pigateway (GET .../freed); null until the first read.
+ */
+const motionByCam = new Map<"cam1" | "cam2", boolean>();
+const motionPending = new Set<"cam1" | "cam2">();
+
+async function fetchMotion(camId: "cam1" | "cam2"): Promise<boolean> {
+  const res = await fetch(`/api/v1/cameras/${camId}/freed`);
+  if (!res.ok) throw new Error(await refusedCommandText(res, "Could not read the motion state"));
+  const body = (await res.json()) as { freed?: { enabled?: boolean } };
+  const on = body.freed?.enabled === true;
+  motionByCam.set(camId, on);
+  return on;
+}
+
+/** Motion: switches the camera's FreeD on or off with its own command. Does not touch the RTMP push. */
+async function toggleCameraMotion(camId: "cam1" | "cam2"): Promise<void> {
+  if (motionPending.has(camId)) return;
+  const camName = getCameraDisplayName(camId);
+  motionPending.add(camId);
+  renderCamerasTab();
   try {
+    let wasOn: boolean;
+    try {
+      wasOn = await fetchMotion(camId);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : `${camName}: could not read the motion state`);
+      return;
+    }
+    const res = await fetch(`/api/v1/cameras/${camId}/freed/${wasOn ? "off" : "on"}`, { method: "POST" });
+    if (!res.ok) {
+      showToast(await refusedCommandText(res, `${camName}: motion ${wasOn ? "off" : "on"} failed`));
+      return;
+    }
+    const body = (await res.json().catch(() => null)) as { freed?: { enabled?: boolean } } | null;
+    const now = body?.freed?.enabled === true;
+    motionByCam.set(camId, now);
+    showToast(`${camName}: motion ${now ? "on" : "off"}`);
+  } catch {
+    showToast(`${camName}: motion switch failed; no answer from the Pi. Check the button before trying again.`);
+  } finally {
+    motionPending.delete(camId);
+    renderCamerasTab();
+  }
+}
+
+/**
+ * The camera's own RTMP state as picam reads it now (stream/state). streaming is null when the camera did not
+ * answer with a recognised state. The button uses this, not the cached snapshot, to choose its command.
+ */
+type RtmpView = { streaming: boolean | null; userStopped: boolean };
+const rtmpViewByCam = new Map<"cam1" | "cam2", RtmpView>();
+const rtmpPending = new Set<"cam1" | "cam2">();
+
+async function fetchRtmpView(camId: "cam1" | "cam2"): Promise<RtmpView> {
+  const res = await fetch(`/api/v1/cameras/${camId}/stream/state`);
+  if (!res.ok) throw new Error(await refusedCommandText(res, "Could not read the camera stream state"));
+  const body = (await res.json()) as { streaming?: boolean | null; userStopped?: boolean };
+  const view: RtmpView = { streaming: typeof body.streaming === "boolean" ? body.streaming : null, userStopped: Boolean(body.userStopped) };
+  rtmpViewByCam.set(camId, view);
+  return view;
+}
+
+/** Reads both cameras' RTMP state every few seconds, so the button shows what the camera does. */
+let rtmpPollingStarted = false;
+function startRtmpStatePolling(): void {
+  if (rtmpPollingStarted) return;
+  rtmpPollingStarted = true;
+  const beatRtmp = (): void => {
+    for (const camId of ["cam1", "cam2"] as const) {
+      if (!rtmpPending.has(camId)) fetchRtmpView(camId).then(() => renderCamerasTab()).catch(() => undefined);
+      if (!motionPending.has(camId)) fetchMotion(camId).then(() => renderCamerasTab()).catch(() => undefined);
+    }
+  };
+  beatRtmp();
+  window.setInterval(beatRtmp, 5000);
+}
+
+/**
+ * RTMP: starts or stops picam's push of the camera into MediaMTX. The command comes from a fresh read of the camera,
+ * the button shows "Working…" until the camera answers, and a failure says what went wrong. This also feeds detection.
+ */
+async function toggleCameraRtmp(camId: "cam1" | "cam2"): Promise<void> {
+  if (rtmpPending.has(camId)) return;
+  const camName = getCameraDisplayName(camId);
+  rtmpPending.add(camId);
+  renderCamerasTab();
+  try {
+    let before: RtmpView;
+    try {
+      before = await fetchRtmpView(camId);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : `${camName}: could not read the stream state`);
+      return;
+    }
+    if (before.streaming === null) {
+      showToast(`${camName}: the camera did not report its stream state; nothing changed`);
+      return;
+    }
+    const wasStreaming = before.streaming;
+    const endpoint = wasStreaming
+      ? `/api/v1/cameras/${camId}/stream/stop`
+      : `/api/v1/cameras/${camId}/stream/start`;
     const res = await fetch(endpoint, { method: "POST" });
-    if (res.ok) {
-      const camRes = await fetch(`/api/v1/cameras/${camId}`);
-      if (camRes.ok) {
-        camerasMap.set(camId, (await camRes.json()) as CameraSnapshot);
-      }
-      const isNowStreaming = camerasMap.get(camId)?.streaming ?? !wasStreaming;
-      renderCamerasTab();
-      const camName = getCameraDisplayName(camId);
-      showToast(`${camName}: RTMP ${isNowStreaming ? "started" : "stopped"}`);
+    if (!res.ok) {
+      showToast(await refusedCommandText(res, `${camName}: RTMP ${wasStreaming ? "stop" : "start"} failed`));
+      return;
+    }
+    // Read the camera again: the answer is what the camera now does, not what the command promised.
+    const after = await fetchRtmpView(camId).catch(() => null);
+    const camRes = await fetch(`/api/v1/cameras/${camId}`);
+    if (camRes.ok) camerasMap.set(camId, (await camRes.json()) as CameraSnapshot);
+    if (!after || after.streaming === null) {
+      showToast(`${camName}: RTMP ${wasStreaming ? "stop" : "start"} sent; the camera's state is not known yet`);
+    } else if (after.streaming === !wasStreaming) {
+      showToast(`${camName}: RTMP ${after.streaming ? "started" : "stopped"}`);
     } else {
-      showToast(await refusedCommandText(res, "Camera RTMP toggle failed"));
+      showToast(`${camName}: RTMP ${wasStreaming ? "stop" : "start"} did not take; the camera is still ${after.streaming ? "streaming" : "stopped"}`);
     }
   } catch {
-    showToast("Camera RTMP toggle failed");
+    showToast(`${camName}: RTMP toggle failed; no answer from the Pi. Check the button before trying again.`);
+  } finally {
+    rtmpPending.delete(camId);
+    renderCamerasTab();
+  }
+}
+
+type CamControlIds = { rtmp: string; motion: string; receive: string; base: string; motionBadge?: string; motionLight?: string };
+
+function cardCamControlIds(n: number): CamControlIds {
+  return {
+    rtmp: `cam-rtmp-btn-${n}`,
+    motion: `cam-motion-btn-${n}`,
+    receive: `cam-receive-btn-${n}`,
+    base: "whitespace-nowrap px-2 py-0.5 rounded font-label-sm text-[9px] font-bold uppercase shadow-xs",
+    motionBadge: `cam-motion-badge-${n}`,
+    motionLight: `cam-motion-light-${n}`,
+  };
+}
+
+function cameraDialogControlIds(): CamControlIds {
+  return {
+    rtmp: "cam-dlg-rtmp-btn",
+    motion: "cam-dlg-motion-btn",
+    receive: "cam-dlg-receive-btn",
+    base: "flex-1 h-9 rounded-lg font-label-md text-[11px] font-bold uppercase shadow-xs",
+  };
+}
+
+/**
+ * Paints the RTMP, Motion and Show buttons of one camera. The label is the name only; the colour shows the state
+ * and the aria label says it in words. The motion badge on the card is the symbol and its green light.
+ */
+function paintCamControls(camId: "cam1" | "cam2", ids: CamControlIds): void {
+  const cam = camerasMap.get(camId);
+  const view = rtmpViewByCam.get(camId);
+  const streaming: boolean | null = view ? view.streaming : cam ? Boolean(cam.streaming) : null;
+  const motion = motionByCam.get(camId) ?? null;
+  const rtmpBusy = rtmpPending.has(camId);
+  const motionBusy = motionPending.has(camId);
+  const receive = camReceiveOn[camId];
+
+  const paint = (id: string, cls: string, aria: string, busy: boolean): void => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.className = `${ids.base} ${cls}`;
+    el.setAttribute("aria-label", aria);
+    el.setAttribute("aria-busy", String(busy));
+    el.toggleAttribute("disabled", busy);
+  };
+  const unknown = "bg-surface-container-highest text-on-surface-variant";
+  const off = "bg-surface-container-lowest text-on-surface";
+
+  paint(
+    ids.rtmp,
+    streaming === true ? "bg-error text-on-error" : streaming === false ? off : unknown,
+    rtmpBusy ? "RTMP, working" : streaming === null ? "RTMP, state not known" : streaming ? "RTMP on" : "RTMP off",
+    rtmpBusy
+  );
+  paint(
+    ids.motion,
+    motion === true ? "bg-primary text-on-primary" : motion === false ? off : unknown,
+    motionBusy ? "Motion, working" : motion === null ? "Motion, state not known" : motion ? "Motion on" : "Motion off",
+    motionBusy
+  );
+  paint(
+    ids.receive,
+    receive ? "bg-primary text-on-primary" : off,
+    receive ? "Show on" : "Show off",
+    false
+  );
+
+  if (ids.motionBadge) {
+    const badge = document.getElementById(ids.motionBadge);
+    if (badge) {
+      badge.setAttribute("aria-label", motion === true ? "Motion on" : motion === false ? "Motion off" : "Motion, state not known");
+    }
+  }
+  if (ids.motionLight) {
+    const light = document.getElementById(ids.motionLight);
+    if (light) {
+      light.className = motion === true ? "w-2 h-2 rounded-full bg-emerald-500 inline-block" : "w-2 h-2 rounded-full bg-outline inline-block";
+    }
   }
 }
 
@@ -2792,6 +2978,7 @@ function startRelayHeartbeat(): void {
     if (sseText) sseText.textContent = ok ? "ONLINE (RELAY)" : "RECONNECTING";
   };
   void beat();
+  startRtmpStatePolling();
   window.setInterval(() => void beat(), 15000);
   // Source states (live / unavailable) drive the greyed-out offline inputs; re-render only when one changes.
   window.setInterval(() => void pollSourceStates(), 5000);
@@ -3015,6 +3202,7 @@ window.routeMatrixCrosspoint = routeMatrixCrosspoint;
 window.tapCameraCard = tapCameraCard;
 window.toggleCameraRtmp = toggleCameraRtmp;
 window.toggleCameraReceive = toggleCameraReceive;
+window.toggleCameraMotion = toggleCameraMotion;
 window.toggleSavePresetMode = toggleSavePresetMode;
 window.setPresetViewMode = setPresetViewMode;
 window.renderCameraPresets = renderCameraPresets;
@@ -3578,6 +3766,7 @@ async function bootstrap(): Promise<void> {
   renderOutputsTab();
   renderMatrixTab();
   renderCamerasTab();
+  startRtmpStatePolling();
   connectSse();
   // A link from the Canva "Go live" button: /run/<id> shows or runs the saved action list.
   const runId = currentRunId();

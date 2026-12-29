@@ -31,6 +31,13 @@ let refreshTimer: number | undefined;
 export function initVenueMap(): void {
   const open = document.getElementById("venue-map-open");
   open?.addEventListener("click", () => void openVenueMap());
+  // The camera cards' Map buttons open the same dialog. Viewing only: nothing is drawn or started from here.
+  for (const id of ["cam-venue-btn-1", "cam-venue-btn-2"]) {
+    document.getElementById(id)?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void openVenueMap();
+    });
+  }
   dialog()?.addEventListener("click", onDialogClick);
   dialog()?.addEventListener("close", stopRefresh);
 }
