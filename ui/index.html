@@ -439,6 +439,7 @@
             <div class="absolute inset-0 bg-gradient-to-t from-inverse-surface/80 via-transparent to-inverse-surface/20 pointer-events-none"></div>
             <div class="absolute top-1.5 left-1.5 flex items-center gap-1 pointer-events-none">
               <span class="px-1.5 py-0.5 rounded bg-primary text-on-primary font-label-sm text-label-sm font-bold shadow-sm" id="cam-badge-1">CAM 01</span>
+              <span id="cam-people-1" class="hidden items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/60 text-inverse-on-surface font-label-sm text-[9px] font-bold" role="img"><span class="material-symbols-outlined text-[12px]" aria-hidden="true">person</span><span data-people aria-hidden="true"></span></span>
             </div>
             <div class="absolute top-1.5 right-1.5 flex flex-nowrap items-center gap-1 pointer-events-none">
               <span id="cam-motion-badge-1" role="img" aria-label="Motion off" title="Motion: FreeD tracking data for this camera" class="px-1.5 py-1 rounded bg-black/50 flex items-center"><span id="cam-motion-light-1" class="w-2 h-2 rounded-full bg-outline inline-block"></span></span>
@@ -455,6 +456,7 @@
               <button type="button" onclick="event.stopPropagation(); toggleCameraRtmp('cam1')" id="cam-rtmp-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="RTMP push from picam to MediaMTX (also feeds detection)">RTMP</button>
               <button type="button" onclick="event.stopPropagation(); toggleCameraReceive('cam1')" id="cam-receive-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-primary font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Show this camera's relayed preview in this browser">Show</button>
               <button type="button" onclick="event.stopPropagation(); toggleCameraMotion('cam1')" id="cam-motion-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="FreeD tracking data for this camera (separate from RTMP)">Motion</button>
+              <button type="button" id="cam-detect-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs select-none opacity-40" aria-label="Person detection, camera 1" aria-pressed="false">Detect</button>
               <button type="button" id="cam-venue-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Open the venue map (same dialog as the Rules tab)">Map</button>
             </div>
           </div>
@@ -469,6 +471,7 @@
             <div class="absolute inset-0 bg-gradient-to-t from-inverse-surface/80 via-transparent to-inverse-surface/20 pointer-events-none"></div>
             <div class="absolute top-1.5 left-1.5 flex items-center gap-1 pointer-events-none">
               <span class="px-1.5 py-0.5 rounded bg-surface-container-lowest/90 text-on-surface font-label-sm text-label-sm font-bold shadow-sm" id="cam-badge-2">CAM 02</span>
+              <span id="cam-people-2" class="hidden items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/60 text-inverse-on-surface font-label-sm text-[9px] font-bold" role="img"><span class="material-symbols-outlined text-[12px]" aria-hidden="true">person</span><span data-people aria-hidden="true"></span></span>
             </div>
             <div class="absolute top-1.5 right-1.5 pointer-events-none">
               <span id="cam-motion-badge-2" role="img" aria-label="Motion off" title="Motion: FreeD tracking data for this camera" class="px-1.5 py-1 rounded bg-black/50 flex items-center"><span id="cam-motion-light-2" class="w-2 h-2 rounded-full bg-outline inline-block"></span></span>
@@ -485,6 +488,7 @@
               <button type="button" onclick="event.stopPropagation(); toggleCameraRtmp('cam2')" id="cam-rtmp-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="RTMP push from picam to MediaMTX (also feeds detection)">RTMP</button>
               <button type="button" onclick="event.stopPropagation(); toggleCameraReceive('cam2')" id="cam-receive-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-secondary font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Show this camera's relayed preview in this browser">Show</button>
               <button type="button" onclick="event.stopPropagation(); toggleCameraMotion('cam2')" id="cam-motion-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="FreeD tracking data for this camera (separate from RTMP)">Motion</button>
+              <button type="button" id="cam-detect-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs select-none opacity-40" aria-label="Person detection, camera 2" aria-pressed="false">Detect</button>
               <button type="button" id="cam-venue-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Open the venue map (same dialog as the Rules tab)">Map</button>
             </div>
           </div>
@@ -839,8 +843,8 @@
   <style>
     /* Venue map dialog: the plan is the main thing. Phones: plan on top, form below. Desktop: plan beside the form. */
     #venue-map-modal { max-width: none; width: min(96vw, 1400px); height: min(92vh, 960px); }
-    #venue-map-modal .vm-card { height: 100%; display: flex; flex-direction: column; box-sizing: border-box; }
-    #venue-map-modal .vm-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    #venue-map-modal .vm-card { height: 100%; overflow: auto; display: flex; flex-direction: column; box-sizing: border-box; }
+    #venue-map-modal .vm-body { flex: 1 0 320px; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
     #venue-map-modal .vm-form { overflow: auto; min-height: 0; }
     #venue-map-stage { min-height: 0; max-height: 52vh; overflow: auto; align-self: start; }
     #venue-map-stage svg { display: block; width: 100%; height: auto; }
@@ -855,6 +859,15 @@
         <h4 class="font-headline-sm text-[15px] font-bold text-on-surface" id="venue-map-title">Venue map</h4>
         <form method="dialog"><button class="px-2 rounded hover:bg-surface-container-high" aria-label="Close">✕</button></form>
       </div>
+      <section id="vm-detector" class="my-2 rounded-xl border border-outline-variant/30 p-2 space-y-1.5 text-[12px]" aria-labelledby="vm-detector-title">
+        <h5 id="vm-detector-title" class="font-bold text-on-surface">Person detection runs on</h5>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" data-placement="operator-pc" class="flex-1 px-2 py-1 rounded bg-surface-container-high" disabled>Operator PC only</button>
+          <button type="button" data-placement="operator-pc-or-pi" class="flex-1 px-2 py-1 rounded bg-surface-container-high" disabled>Operator PC, Pi as backup</button>
+        </div>
+        <label class="flex items-center gap-2"><input id="vm-pause-moving" type="checkbox" disabled> Pause while the camera is moving</label>
+        <p id="vm-detector-status" class="text-on-surface-variant" role="status"></p>
+      </section>
       <p class="text-[12px] text-on-surface-variant">Red cones are the cameras' views (grey when off air). Blue dots are people. Click the map to draw an area, then finish it with a name. Rules refer to areas by id.</p>
       <div class="vm-body">
         <div id="venue-map-stage" class="bg-white rounded-xl border border-outline-variant/30 text-[12px] p-2"></div>

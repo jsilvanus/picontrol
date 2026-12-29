@@ -2,6 +2,7 @@
 // tracked people, and lets the operator draw detection areas (lectern, speakers, candle lighter).
 // Areas are saved through pigateway (/api/v1/spatial/...), which holds the PiSpace edit key; the browser
 // never sees it. Rules refer to the areas by id.
+import { refreshDetectSettings } from "./detect";
 import { escapeHtml } from "./dsp-logic";
 
 const SPACE = "/api/v1/spatial";
@@ -55,13 +56,14 @@ function stopRefresh(): void {
   refreshTimer = undefined;
 }
 
-async function openVenueMap(): Promise<void> {
+export async function openVenueMap(): Promise<void> {
   const d = dialog();
   if (!d) return;
   if (!d.open) d.showModal();
   draft = [];
   statusText = "";
   lastSvgText = null;
+  void refreshDetectSettings();
   await Promise.all([loadMap(), loadAreas()]);
   renderSide();
   startRefresh();
