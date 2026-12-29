@@ -84,13 +84,20 @@ async function toggle(camera: CameraId): Promise<void> {
   const action = detectView(feedOf(camera)).on ? "stop" : "start";
   pending.add(camera);
   render();
+  let answered = false;
   try {
     const res = await fetch(`${API}/feeds/${camera}/${action}`, { method: "POST" });
+    answered = res.ok;
     if (!res.ok) notify(await failureText(res, `Detection could not be ${action === "start" ? "started" : "stopped"}`));
   } catch {
     notify("Detection: no answer from the gateway.");
   }
   await poll();
+  // An OK answer is not enough: say so if the camera's detection did not actually change.
+  const after = detectView(feedOf(camera));
+  if (answered && after.state !== "unavailable" && after.on !== (action === "start")) {
+    notify(`Detection, camera ${camera.slice(3)}: the ${action} command had no effect.`);
+  }
   pending.delete(camera);
   render();
 }
