@@ -2119,23 +2119,30 @@ function renderCamerasTab(): void {
     const dot = document.getElementById(`cam-dot-${n}`);
     const meta = document.getElementById(`cam-meta-${n}`);
 
+    // The camera's own state when it has been read; the cached snapshot only until then.
+    const view = rtmpViewByCam.get(camId as "cam1" | "cam2");
+    const streaming: boolean | null = view ? view.streaming : Boolean(cam.streaming);
+    const pending = rtmpPending.has(camId as "cam1" | "cam2");
     if (rtmpBtn) {
-      rtmpBtn.textContent = cam.streaming ? "RTMP on" : "RTMP off";
-      rtmpBtn.className = cam.streaming
+      rtmpBtn.textContent = pending ? "Working…" : streaming === null ? "RTMP ?" : streaming ? "RTMP on" : "RTMP off";
+      rtmpBtn.toggleAttribute("disabled", pending);
+      rtmpBtn.className = streaming
         ? "px-2 py-0.5 rounded bg-error text-on-error font-label-sm text-[9px] font-bold uppercase shadow-xs"
         : "px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs";
     }
     if (dot) {
-      dot.className = cam.streaming
+      dot.className = streaming
         ? "w-2 h-2 rounded-full bg-emerald-500 inline-block"
         : "w-2 h-2 rounded-full bg-outline inline-block";
     }
     if (meta) {
-      meta.textContent = !cam.streaming
-        ? "RTMP off"
-        : camReceiveOn[camId as "cam1" | "cam2"]
-          ? "Receiving Preview"
-          : "RTMP on · not receiving";
+      meta.textContent = streaming === null
+        ? "RTMP state not known"
+        : !streaming
+          ? "RTMP off"
+          : camReceiveOn[camId as "cam1" | "cam2"]
+            ? "Receiving Preview"
+            : "RTMP on · not receiving";
     }
   });
 
@@ -2613,28 +2620,81 @@ async function togglePrivacyBlur(): Promise<void> {
   }
 }
 
-/** RTMP: starts or stops picam's push of the camera into MediaMTX. This also feeds detection. */
+/**
+ * The camera's own RTMP state as picam reads it now (stream/state). streaming is null when the camera did not
+ * answer with a recognised state. The button uses this, not the cached snapshot, to choose its command.
+ */
+type RtmpView = { streaming: boolean | null; userStopped: boolean };
+const rtmpViewByCam = new Map<"cam1" | "cam2", RtmpView>();
+const rtmpPending = new Set<"cam1" | "cam2">();
+
+async function fetchRtmpView(camId: "cam1" | "cam2"): Promise<RtmpView> {
+  const res = await fetch(`/api/v1/cameras/${camId}/stream/state`);
+  if (!res.ok) throw new Error(await refusedCommandText(res, "Could not read the camera stream state"));
+  const body = (await res.json()) as { streaming?: boolean | null; userStopped?: boolean };
+  const view: RtmpView = { streaming: typeof body.streaming === "boolean" ? body.streaming : null, userStopped: Boolean(body.userStopped) };
+  rtmpViewByCam.set(camId, view);
+  return view;
+}
+
+/** Reads both cameras' RTMP state every few seconds, so the button shows what the camera does. */
+function startRtmpStatePolling(): void {
+  const beatRtmp = (): void => {
+    for (const camId of ["cam1", "cam2"] as const) {
+      if (rtmpPending.has(camId)) continue;
+      fetchRtmpView(camId).then(() => renderCamerasTab()).catch(() => undefined);
+    }
+  };
+  beatRtmp();
+  window.setInterval(beatRtmp, 5000);
+}
+
+/**
+ * RTMP: starts or stops picam's push of the camera into MediaMTX. The command comes from a fresh read of the camera,
+ * the button shows "Working…" until the camera answers, and a failure says what went wrong. This also feeds detection.
+ */
 async function toggleCameraRtmp(camId: "cam1" | "cam2"): Promise<void> {
-  const wasStreaming = Boolean(camerasMap.get(camId)?.streaming);
-  const endpoint = wasStreaming
-    ? `/api/v1/cameras/${camId}/stream/stop`
-    : `/api/v1/cameras/${camId}/stream/start`;
+  if (rtmpPending.has(camId)) return;
+  const camName = getCameraDisplayName(camId);
+  rtmpPending.add(camId);
+  renderCamerasTab();
   try {
+    let before: RtmpView;
+    try {
+      before = await fetchRtmpView(camId);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : `${camName}: could not read the stream state`);
+      return;
+    }
+    if (before.streaming === null) {
+      showToast(`${camName}: the camera did not report its stream state; nothing changed`);
+      return;
+    }
+    const wasStreaming = before.streaming;
+    const endpoint = wasStreaming
+      ? `/api/v1/cameras/${camId}/stream/stop`
+      : `/api/v1/cameras/${camId}/stream/start`;
     const res = await fetch(endpoint, { method: "POST" });
-    if (res.ok) {
-      const camRes = await fetch(`/api/v1/cameras/${camId}`);
-      if (camRes.ok) {
-        camerasMap.set(camId, (await camRes.json()) as CameraSnapshot);
-      }
-      const isNowStreaming = camerasMap.get(camId)?.streaming ?? !wasStreaming;
-      renderCamerasTab();
-      const camName = getCameraDisplayName(camId);
-      showToast(`${camName}: RTMP ${isNowStreaming ? "started" : "stopped"}`);
+    if (!res.ok) {
+      showToast(await refusedCommandText(res, `${camName}: RTMP ${wasStreaming ? "stop" : "start"} failed`));
+      return;
+    }
+    // Read the camera again: the answer is what the camera now does, not what the command promised.
+    const after = await fetchRtmpView(camId).catch(() => null);
+    const camRes = await fetch(`/api/v1/cameras/${camId}`);
+    if (camRes.ok) camerasMap.set(camId, (await camRes.json()) as CameraSnapshot);
+    if (!after || after.streaming === null) {
+      showToast(`${camName}: RTMP ${wasStreaming ? "stop" : "start"} sent; the camera's state is not known yet`);
+    } else if (after.streaming === !wasStreaming) {
+      showToast(`${camName}: RTMP ${after.streaming ? "started" : "stopped"}`);
     } else {
-      showToast(await refusedCommandText(res, "Camera RTMP toggle failed"));
+      showToast(`${camName}: RTMP ${wasStreaming ? "stop" : "start"} did not take; the camera is still ${after.streaming ? "streaming" : "stopped"}`);
     }
   } catch {
-    showToast("Camera RTMP toggle failed");
+    showToast(`${camName}: RTMP toggle failed; no answer from the Pi. Check the button before trying again.`);
+  } finally {
+    rtmpPending.delete(camId);
+    renderCamerasTab();
   }
 }
 
@@ -2792,6 +2852,7 @@ function startRelayHeartbeat(): void {
     if (sseText) sseText.textContent = ok ? "ONLINE (RELAY)" : "RECONNECTING";
   };
   void beat();
+  startRtmpStatePolling();
   window.setInterval(() => void beat(), 15000);
   // Source states (live / unavailable) drive the greyed-out offline inputs; re-render only when one changes.
   window.setInterval(() => void pollSourceStates(), 5000);
