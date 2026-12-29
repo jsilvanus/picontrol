@@ -2119,6 +2119,20 @@ function renderCamerasTab(): void {
     const dot = document.getElementById(`cam-dot-${n}`);
     const meta = document.getElementById(`cam-meta-${n}`);
 
+    const motionBtn = document.getElementById(`cam-motion-btn-${n}`);
+    const motionLight = document.getElementById(`cam-motion-light-${n}`);
+    const motionOn = motionByCam.get(camId as "cam1" | "cam2");
+    const motionPendingNow = motionPending.has(camId as "cam1" | "cam2");
+    if (motionBtn) {
+      motionBtn.textContent = motionPendingNow ? "Working…" : motionOn === undefined ? "Motion ?" : motionOn ? "Motion on" : "Motion off";
+      motionBtn.toggleAttribute("disabled", motionPendingNow);
+      motionBtn.className = motionOn
+        ? "px-2 py-0.5 rounded bg-primary text-on-primary font-label-sm text-[9px] font-bold uppercase shadow-xs"
+        : "px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs";
+    }
+    if (motionLight) {
+      motionLight.className = motionOn ? "w-2 h-2 rounded-full bg-emerald-500 inline-block" : "w-2 h-2 rounded-full bg-outline inline-block";
+    }
     // The camera's own state when it has been read; the cached snapshot only until then.
     const view = rtmpViewByCam.get(camId as "cam1" | "cam2");
     const streaming: boolean | null = view ? view.streaming : Boolean(cam.streaming);
@@ -2152,7 +2166,7 @@ function renderCamerasTab(): void {
     const receiveBtn = document.getElementById(`cam-receive-btn-${n}`);
     if (!receiveBtn) return;
     const on = camReceiveOn[camId];
-    receiveBtn.textContent = on ? "Receive on" : "Receive off";
+    receiveBtn.textContent = on ? "Show on" : "Show off";
     receiveBtn.className = on
       ? "px-2 py-0.5 rounded bg-primary text-on-primary font-label-sm text-[9px] font-bold uppercase shadow-xs"
       : `px-2 py-0.5 rounded bg-surface-container-lowest ${n === 1 ? "text-primary" : "text-secondary"} font-label-sm text-[9px] font-bold uppercase shadow-xs`;
@@ -2621,6 +2635,53 @@ async function togglePrivacyBlur(): Promise<void> {
 }
 
 /**
+ * Motion is the camera's FreeD tracking output, switched on and off on its own. The RTMP push is separate.
+ * The state is read from pigateway (GET .../freed); null until the first read.
+ */
+const motionByCam = new Map<"cam1" | "cam2", boolean>();
+const motionPending = new Set<"cam1" | "cam2">();
+
+async function fetchMotion(camId: "cam1" | "cam2"): Promise<boolean> {
+  const res = await fetch(`/api/v1/cameras/${camId}/freed`);
+  if (!res.ok) throw new Error(await refusedCommandText(res, "Could not read the motion state"));
+  const body = (await res.json()) as { freed?: { enabled?: boolean } };
+  const on = body.freed?.enabled === true;
+  motionByCam.set(camId, on);
+  return on;
+}
+
+/** Motion: switches the camera's FreeD on or off with its own command. Does not touch the RTMP push. */
+async function toggleCameraMotion(camId: "cam1" | "cam2"): Promise<void> {
+  if (motionPending.has(camId)) return;
+  const camName = getCameraDisplayName(camId);
+  motionPending.add(camId);
+  renderCamerasTab();
+  try {
+    let wasOn: boolean;
+    try {
+      wasOn = await fetchMotion(camId);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : `${camName}: could not read the motion state`);
+      return;
+    }
+    const res = await fetch(`/api/v1/cameras/${camId}/freed/${wasOn ? "off" : "on"}`, { method: "POST" });
+    if (!res.ok) {
+      showToast(await refusedCommandText(res, `${camName}: motion ${wasOn ? "off" : "on"} failed`));
+      return;
+    }
+    const body = (await res.json().catch(() => null)) as { freed?: { enabled?: boolean } } | null;
+    const now = body?.freed?.enabled === true;
+    motionByCam.set(camId, now);
+    showToast(`${camName}: motion ${now ? "on" : "off"}`);
+  } catch {
+    showToast(`${camName}: motion switch failed; no answer from the Pi. Check the button before trying again.`);
+  } finally {
+    motionPending.delete(camId);
+    renderCamerasTab();
+  }
+}
+
+/**
  * The camera's own RTMP state as picam reads it now (stream/state). streaming is null when the camera did not
  * answer with a recognised state. The button uses this, not the cached snapshot, to choose its command.
  */
@@ -2641,8 +2702,8 @@ async function fetchRtmpView(camId: "cam1" | "cam2"): Promise<RtmpView> {
 function startRtmpStatePolling(): void {
   const beatRtmp = (): void => {
     for (const camId of ["cam1", "cam2"] as const) {
-      if (rtmpPending.has(camId)) continue;
-      fetchRtmpView(camId).then(() => renderCamerasTab()).catch(() => undefined);
+      if (!rtmpPending.has(camId)) fetchRtmpView(camId).then(() => renderCamerasTab()).catch(() => undefined);
+      if (!motionPending.has(camId)) fetchMotion(camId).then(() => renderCamerasTab()).catch(() => undefined);
     }
   };
   beatRtmp();
@@ -3076,6 +3137,7 @@ window.routeMatrixCrosspoint = routeMatrixCrosspoint;
 window.tapCameraCard = tapCameraCard;
 window.toggleCameraRtmp = toggleCameraRtmp;
 window.toggleCameraReceive = toggleCameraReceive;
+window.toggleCameraMotion = toggleCameraMotion;
 window.toggleSavePresetMode = toggleSavePresetMode;
 window.setPresetViewMode = setPresetViewMode;
 window.renderCameraPresets = renderCameraPresets;

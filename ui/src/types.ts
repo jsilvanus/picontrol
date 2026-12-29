@@ -248,6 +248,7 @@ declare global {
     tapCameraCard: (camId: "cam1" | "cam2") => void;
     toggleCameraRtmp: (camId: "cam1" | "cam2") => Promise<void>;
     toggleCameraReceive: (camId: "cam1" | "cam2") => void;
+    toggleCameraMotion: (camId: "cam1" | "cam2") => Promise<void>;
     toggleSavePresetMode: () => void;
     setPresetViewMode: (mode: "name" | "number" | "thumb") => void;
     renderCameraPresets: () => void;

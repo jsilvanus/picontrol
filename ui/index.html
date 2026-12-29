@@ -441,6 +441,7 @@
               <span class="px-1.5 py-0.5 rounded bg-primary text-on-primary font-label-sm text-label-sm font-bold shadow-sm" id="cam-badge-1">CAM 01</span>
             </div>
             <div class="absolute top-1.5 right-1.5 flex items-center gap-1 pointer-events-none">
+              <span id="cam-motion-badge-1" class="px-1.5 py-0.5 rounded bg-black/50 text-inverse-on-surface font-label-sm text-[9px] font-bold uppercase flex items-center gap-1" title="Motion: FreeD tracking data is sent for this camera"><span id="cam-motion-light-1" class="w-2 h-2 rounded-full bg-outline inline-block"></span>Motion</span>
               <span class="w-2 h-2 rounded-full bg-outline inline-block" id="cam-dot-1"></span>
             </div>
             <div class="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between text-inverse-on-surface pointer-events-none">
@@ -452,7 +453,9 @@
             <span class="font-label-sm text-[10px] text-on-surface-variant truncate" id="cam-meta-1">RTMP Preview Feed</span>
             <div class="flex items-center gap-1">
               <button type="button" onclick="event.stopPropagation(); toggleCameraRtmp('cam1')" id="cam-rtmp-btn-1" class="px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="RTMP push from picam to MediaMTX (also feeds detection)">RTMP off</button>
-              <button type="button" onclick="event.stopPropagation(); toggleCameraReceive('cam1')" id="cam-receive-btn-1" class="px-2 py-0.5 rounded bg-surface-container-lowest text-primary font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Show this camera's relayed preview in this browser">Receive off</button>
+              <button type="button" onclick="event.stopPropagation(); toggleCameraReceive('cam1')" id="cam-receive-btn-1" class="px-2 py-0.5 rounded bg-surface-container-lowest text-primary font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Show this camera's relayed preview in this browser">Show off</button>
+              <button type="button" onclick="event.stopPropagation(); toggleCameraMotion('cam1')" id="cam-motion-btn-1" class="px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="FreeD tracking data for this camera (separate from RTMP)">Motion off</button>
+              <button type="button" id="cam-venue-btn-1" class="px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Open the venue map (same dialog as the Rules tab)">Map</button>
             </div>
           </div>
         </div>
@@ -468,6 +471,7 @@
               <span class="px-1.5 py-0.5 rounded bg-surface-container-lowest/90 text-on-surface font-label-sm text-label-sm font-bold shadow-sm" id="cam-badge-2">CAM 02</span>
             </div>
             <div class="absolute top-1.5 right-1.5 pointer-events-none">
+              <span id="cam-motion-badge-2" class="px-1.5 py-0.5 rounded bg-black/50 text-inverse-on-surface font-label-sm text-[9px] font-bold uppercase flex items-center gap-1" title="Motion: FreeD tracking data is sent for this camera"><span id="cam-motion-light-2" class="w-2 h-2 rounded-full bg-outline inline-block"></span>Motion</span>
               <span class="w-2 h-2 rounded-full bg-outline inline-block" id="cam-dot-2"></span>
             </div>
             <div class="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between text-inverse-on-surface pointer-events-none">
@@ -479,7 +483,9 @@
             <span class="font-label-sm text-[10px] text-on-surface-variant truncate" id="cam-meta-2">RTMP Preview Feed</span>
             <div class="flex items-center gap-1">
               <button type="button" onclick="event.stopPropagation(); toggleCameraRtmp('cam2')" id="cam-rtmp-btn-2" class="px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="RTMP push from picam to MediaMTX (also feeds detection)">RTMP off</button>
-              <button type="button" onclick="event.stopPropagation(); toggleCameraReceive('cam2')" id="cam-receive-btn-2" class="px-2 py-0.5 rounded bg-surface-container-lowest text-secondary font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Show this camera's relayed preview in this browser">Receive off</button>
+              <button type="button" onclick="event.stopPropagation(); toggleCameraReceive('cam2')" id="cam-receive-btn-2" class="px-2 py-0.5 rounded bg-surface-container-lowest text-secondary font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Show this camera's relayed preview in this browser">Show off</button>
+              <button type="button" onclick="event.stopPropagation(); toggleCameraMotion('cam2')" id="cam-motion-btn-2" class="px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="FreeD tracking data for this camera (separate from RTMP)">Motion off</button>
+              <button type="button" id="cam-venue-btn-2" class="px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Open the venue map (same dialog as the Rules tab)">Map</button>
             </div>
           </div>
         </div>
