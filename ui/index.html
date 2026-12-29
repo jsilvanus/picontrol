@@ -442,7 +442,7 @@
               <span id="cam-people-1" class="hidden items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/60 text-inverse-on-surface font-label-sm text-[9px] font-bold" role="img"><span class="material-symbols-outlined text-[12px]" aria-hidden="true">person</span><span data-people aria-hidden="true"></span></span>
             </div>
             <div class="absolute top-1.5 right-1.5 flex flex-nowrap items-center gap-1 pointer-events-none">
-              <span id="cam-motion-badge-1" class="px-1.5 py-0.5 rounded bg-black/50 text-inverse-on-surface font-label-sm text-[9px] font-bold uppercase flex items-center gap-1" title="Motion: FreeD tracking data is sent for this camera"><span id="cam-motion-light-1" class="w-2 h-2 rounded-full bg-outline inline-block"></span>Motion</span>
+              <span id="cam-motion-badge-1" role="img" aria-label="Motion off" title="Motion: FreeD tracking data for this camera" class="px-1.5 py-1 rounded bg-black/50 flex items-center"><span id="cam-motion-light-1" class="w-2 h-2 rounded-full bg-outline inline-block"></span></span>
               <span class="w-2 h-2 rounded-full bg-outline inline-block" id="cam-dot-1"></span>
             </div>
             <div class="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between text-inverse-on-surface pointer-events-none">
@@ -453,9 +453,9 @@
           <div class="px-space-sm py-1.5 bg-surface-container-high flex flex-wrap items-center justify-between gap-1">
             <span class="font-label-sm text-[10px] text-on-surface-variant truncate" id="cam-meta-1">RTMP Preview Feed</span>
             <div class="flex flex-wrap items-center justify-end gap-1">
-              <button type="button" onclick="event.stopPropagation(); toggleCameraRtmp('cam1')" id="cam-rtmp-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="RTMP push from picam to MediaMTX (also feeds detection)">RTMP off</button>
-              <button type="button" onclick="event.stopPropagation(); toggleCameraReceive('cam1')" id="cam-receive-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-primary font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Show this camera's relayed preview in this browser">Show off</button>
-              <button type="button" onclick="event.stopPropagation(); toggleCameraMotion('cam1')" id="cam-motion-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="FreeD tracking data for this camera (separate from RTMP)">Motion off</button>
+              <button type="button" onclick="event.stopPropagation(); toggleCameraRtmp('cam1')" id="cam-rtmp-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="RTMP push from picam to MediaMTX (also feeds detection)">RTMP</button>
+              <button type="button" onclick="event.stopPropagation(); toggleCameraReceive('cam1')" id="cam-receive-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-primary font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Show this camera's relayed preview in this browser">Show</button>
+              <button type="button" onclick="event.stopPropagation(); toggleCameraMotion('cam1')" id="cam-motion-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="FreeD tracking data for this camera (separate from RTMP)">Motion</button>
               <button type="button" id="cam-detect-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs select-none opacity-40" aria-label="Person detection, camera 1" aria-pressed="false">Detect</button>
               <button type="button" id="cam-venue-btn-1" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Open the venue map (same dialog as the Rules tab)">Map</button>
             </div>
@@ -474,7 +474,7 @@
               <span id="cam-people-2" class="hidden items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/60 text-inverse-on-surface font-label-sm text-[9px] font-bold" role="img"><span class="material-symbols-outlined text-[12px]" aria-hidden="true">person</span><span data-people aria-hidden="true"></span></span>
             </div>
             <div class="absolute top-1.5 right-1.5 pointer-events-none">
-              <span id="cam-motion-badge-2" class="px-1.5 py-0.5 rounded bg-black/50 text-inverse-on-surface font-label-sm text-[9px] font-bold uppercase flex items-center gap-1" title="Motion: FreeD tracking data is sent for this camera"><span id="cam-motion-light-2" class="w-2 h-2 rounded-full bg-outline inline-block"></span>Motion</span>
+              <span id="cam-motion-badge-2" role="img" aria-label="Motion off" title="Motion: FreeD tracking data for this camera" class="px-1.5 py-1 rounded bg-black/50 flex items-center"><span id="cam-motion-light-2" class="w-2 h-2 rounded-full bg-outline inline-block"></span></span>
               <span class="w-2 h-2 rounded-full bg-outline inline-block" id="cam-dot-2"></span>
             </div>
             <div class="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between text-inverse-on-surface pointer-events-none">
@@ -485,9 +485,9 @@
           <div class="px-space-sm py-1.5 bg-surface-container-high flex flex-wrap items-center justify-between gap-1">
             <span class="font-label-sm text-[10px] text-on-surface-variant truncate" id="cam-meta-2">RTMP Preview Feed</span>
             <div class="flex flex-wrap items-center justify-end gap-1">
-              <button type="button" onclick="event.stopPropagation(); toggleCameraRtmp('cam2')" id="cam-rtmp-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="RTMP push from picam to MediaMTX (also feeds detection)">RTMP off</button>
-              <button type="button" onclick="event.stopPropagation(); toggleCameraReceive('cam2')" id="cam-receive-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-secondary font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Show this camera's relayed preview in this browser">Show off</button>
-              <button type="button" onclick="event.stopPropagation(); toggleCameraMotion('cam2')" id="cam-motion-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="FreeD tracking data for this camera (separate from RTMP)">Motion off</button>
+              <button type="button" onclick="event.stopPropagation(); toggleCameraRtmp('cam2')" id="cam-rtmp-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="RTMP push from picam to MediaMTX (also feeds detection)">RTMP</button>
+              <button type="button" onclick="event.stopPropagation(); toggleCameraReceive('cam2')" id="cam-receive-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-secondary font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Show this camera's relayed preview in this browser">Show</button>
+              <button type="button" onclick="event.stopPropagation(); toggleCameraMotion('cam2')" id="cam-motion-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="FreeD tracking data for this camera (separate from RTMP)">Motion</button>
               <button type="button" id="cam-detect-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs select-none opacity-40" aria-label="Person detection, camera 2" aria-pressed="false">Detect</button>
               <button type="button" id="cam-venue-btn-2" class="whitespace-nowrap px-2 py-0.5 rounded bg-surface-container-lowest text-on-surface font-label-sm text-[9px] font-bold uppercase shadow-xs" title="Open the venue map (same dialog as the Rules tab)">Map</button>
             </div>
@@ -1007,6 +1007,12 @@
 
       <!-- Wide live view: full width of the dialog, 16:9 -->
       <div class="relative w-full aspect-video bg-inverse-surface overflow-hidden rounded-xl" id="cam-control-feed"></div>
+      <!-- Same three controls as on the camera card: colour shows the state, the aria label says it in words -->
+      <div class="flex gap-1" id="cam-control-buttons">
+        <button type="button" id="cam-dlg-rtmp-btn" class="flex-1 h-9 rounded-lg font-label-md text-[11px] font-bold uppercase shadow-xs">RTMP</button>
+        <button type="button" id="cam-dlg-motion-btn" class="flex-1 h-9 rounded-lg font-label-md text-[11px] font-bold uppercase shadow-xs">Motion</button>
+        <button type="button" id="cam-dlg-receive-btn" class="flex-1 h-9 rounded-lg font-label-md text-[11px] font-bold uppercase shadow-xs">Show</button>
+      </div>
 
       <div class="grid grid-cols-2 gap-space-sm">
         <!-- PTZ pan/tilt -->
